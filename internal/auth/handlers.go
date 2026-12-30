@@ -77,6 +77,15 @@ func (h *handlers) login(c *httpx.Ctx) (any, error) {
 	l := h.local
 	username := NormalizeUsername(rawUsername)
 	ipKey := "ip:" + httpx.RemoteIP(c.R)
+	if javaLength(username) > MaxSignInUsernameLength {
+		// No account has a name this long (local usernames are at most 32 characters). Count the failure against the
+		// address only, so huge names never become limiter entries that hold memory.
+		if l.IPLimiter.IsBlocked(ipKey) {
+			return failure(c, 429, "Too many failed sign-in attempts. Try again in 15 minutes.")
+		}
+		l.IPLimiter.RecordFailure(ipKey)
+		return failure(c, 401, "Invalid username or password")
+	}
 	userKey := "user:" + username
 
 	if l.IPLimiter.IsBlocked(ipKey) || l.UserLimiter.IsBlocked(userKey) {

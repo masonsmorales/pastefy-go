@@ -22,6 +22,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - The `syncelastic`, `syncminio` and `movesmallfilestodb` commands use the thread count given with `-t`, and stop with a message when their service isn't configured. `syncminio` skips uploaded files.
 
 ### Fixed
+- Failed sign-ins with very long usernames were each remembered by the sign-in limiter, so a client sending huge names could use up the server's memory. A sign-in username over 64 characters is now refused without being looked up or remembered (local usernames are at most 32 characters); it still counts against the client's address. This came from upstream.
 - Stars and views counted at the same moment could lose counts and add a second engagement row for a paste, so trending scores came out too low. They are now counted one at a time.
 - Two password reset requests at once (a double click on "Send code") could leave two codes, so the code in one of the two emails was refused. Each new request now replaces the earlier code before another can start.
 - A tag's paste count was recounted with the tag's full name instead of its stored 30-character name. No current caller passes a longer name, so counts weren't affected.

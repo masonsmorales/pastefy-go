@@ -622,3 +622,33 @@ func TestChangePassword(t *testing.T) {
 		}
 	})
 }
+
+func TestLoginLongUsernameNotRecorded(t *testing.T) {
+	e := newEnv(t, nil)
+	e.user("alice", "alice-password-1", store.UserTypeUser)
+	for _, n := range []int{65, 1000, 1 << 20} {
+		expectResp(t, "long username", e.login(strings.Repeat("a", n), "x", false), 401, "Invalid username or password")
+	}
+	e.local.UserLimiter.mu.Lock()
+	keys := len(e.local.UserLimiter.failures)
+	e.local.UserLimiter.mu.Unlock()
+	if keys != 0 {
+		t.Errorf("usernames over %d characters were recorded as %d limiter keys", MaxSignInUsernameLength, keys)
+	}
+	// They still count against the address
+	for i := 0; i < 17; i++ {
+		e.login(strings.Repeat("b", 100), "x", false)
+	}
+	expectResp(t, "address limit", e.login(strings.Repeat("c", 100), "x", false), 429, "Too many failed sign-in attempts. Try again in 15 minutes.")
+	// A 64-character name is still looked up and counted as usual
+	e.local.IPLimiter.mu.Lock()
+	e.local.IPLimiter.failures = map[string][]time.Time{}
+	e.local.IPLimiter.mu.Unlock()
+	expectResp(t, "64 characters", e.login(strings.Repeat("d", 64), "x", false), 401, "Invalid username or password")
+	e.local.UserLimiter.mu.Lock()
+	_, counted := e.local.UserLimiter.failures["user:"+strings.Repeat("d", 64)]
+	e.local.UserLimiter.mu.Unlock()
+	if !counted {
+		t.Error("a 64-character username should still be counted")
+	}
+}

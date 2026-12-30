@@ -80,6 +80,9 @@ func NormalizeEmail(email string) string {
 
 // IsValidUsername checks a normalized username: 3 to 32 characters, letters, numbers, dots, dashes and underscores,
 // starting with a letter or number.
+// MaxSignInUsernameLength is the longest username a sign-in attempt is looked up and counted under.
+const MaxSignInUsernameLength = 64
+
 func IsValidUsername(username string) bool {
 	return usernamePattern.MatchString(username)
 }
