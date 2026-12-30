@@ -86,3 +86,61 @@ func TestMovePasteToFolder(t *testing.T) {
 		}
 	}
 }
+
+// TestFolderDeleteSummary covers GET /api/v2/folder/{id}/delete-summary, which the Delete folder confirmation uses,
+// and checks that the delete then does what the counts said, subfolders included.
+func TestFolderDeleteSummary(t *testing.T) {
+	ts := newTestServerWith(t, func(a *app.App) { pastes.Register(a) })
+	top := field(field(ts.expectStatus("POST", "/api/v2/folder", "alice", `{"name":"top"}`, 200), "folder"), "id").(string)
+	child := field(field(ts.expectStatus("POST", "/api/v2/folder", "alice", `{"name":"child","parent":"`+top+`"}`, 200), "folder"), "id").(string)
+	empty := field(field(ts.expectStatus("POST", "/api/v2/folder", "alice", `{"name":"empty"}`, 200), "folder"), "id").(string)
+	file := func(key, owner, visibility, folder string, minute int) {
+		p := ts.savePaste(key, owner, visibility, minute)
+		p.Folder = store.Ptr(folder)
+		if err := ts.a.Store.UpdatePasteRow(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file("apub0001", "alice001", store.VisibilityPublic, top, 1)
+	file("apriv001", "alice001", store.VisibilityPrivate, top, 2)
+	file("apriv002", "alice001", store.VisibilityPrivate, child, 3)
+	file("bpub0001", "bob00001", store.VisibilityPublic, child, 4)
+	file("bpriv001", "bob00001", store.VisibilityPrivate, top, 5)
+
+	want := map[string]any{"deleted_pastes": float64(3), "kept_pastes": float64(2), "subfolders": float64(1)}
+	for _, who := range []string{"alice", "admin"} {
+		got := ts.expectStatus("GET", "/api/v2/folder/"+top+"/delete-summary", who, "", 200).(map[string]any)
+		if len(got) != len(want) {
+			t.Errorf("%s: summary %v, want %v", who, got, want)
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s: %s = %v, want %v", who, k, got[k], v)
+			}
+		}
+	}
+	got := ts.expectStatus("GET", "/api/v2/folder/"+empty+"/delete-summary", "alice", "", 200).(map[string]any)
+	if got["deleted_pastes"] != float64(0) || got["kept_pastes"] != float64(0) || got["subfolders"] != float64(0) {
+		t.Errorf("empty folder summary %v", got)
+	}
+	ts.expectStatus("GET", "/api/v2/folder/"+top+"/delete-summary", "bob", "", 403)
+	ts.expectStatus("GET", "/api/v2/folder/"+top+"/delete-summary", "alice-none", "", 403)
+	ts.expectStatus("GET", "/api/v2/folder/"+top+"/delete-summary", "", "", 401)
+	ts.expectStatus("GET", "/api/v2/folder/nofolder/delete-summary", "alice", "", 404)
+
+	ts.expectStatus("DELETE", "/api/v2/folder/"+top, "alice", "", 200)
+	if ts.a.Store.FolderByKey(child) != nil {
+		t.Error("the subfolder should be deleted with its parent")
+	}
+	for _, key := range []string{"apub0001", "apriv001", "apriv002"} {
+		if ts.a.Store.PasteByKey(key) != nil {
+			t.Errorf("the owner's paste %s (private ones included, subfolders included) should be deleted", key)
+		}
+	}
+	for _, key := range []string{"bpub0001", "bpriv001"} {
+		p := ts.a.Store.PasteByKey(key)
+		if p == nil || p.Folder != nil {
+			t.Errorf("bob's paste %s should be kept and unfiled: %+v", key, p)
+		}
+	}
+}

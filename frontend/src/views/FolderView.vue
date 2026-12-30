@@ -11,6 +11,8 @@ import LoadingContainer from '@/components/LoadingContainer.vue'
 import { useConfirm } from 'primevue/useconfirm'
 import router from '@/router'
 import { useTranslation } from 'i18next-vue'
+import { useToast } from 'primevue/usetoast'
+import { useCurrentUserStore } from '@/stores/current-user.ts'
 
 useTitle(`Folder | Pastefy`)
 
@@ -36,13 +38,52 @@ const {
 
 const confirm = useConfirm()
 const { t } = useTranslation()
-const deleteFolder = () => {
+const currentUser = useCurrentUserStore()
+const toast = useToast()
+
+type DeleteSummary = { deleted_pastes: number; kept_pastes: number; subfolders: number }
+
+// Says what deleting will do: the owner's pastes in the folder (and its subfolders) are deleted,
+// pastes by other people that an admin filed here are taken out and kept
+const deleteMessage = (summary?: DeleteSummary) => {
+  const name = folder.value?.name || ''
+  if (!summary) return t('folder.deleteConfirmNamed', { name })
+  const mine = folder.value?.user_id && folder.value.user_id === currentUser.user?.id
+  const parts = [t('folder.deleteConfirmNamed', { name })]
+  if (summary.subfolders) parts.push(t('folder.deleteSubfolders', { count: summary.subfolders }))
+  if (summary.deleted_pastes)
+    parts.push(
+      t(mine ? 'folder.deleteOwnPastes' : 'folder.deleteOwnerPastes', {
+        count: summary.deleted_pastes,
+      }),
+    )
+  if (summary.kept_pastes) parts.push(t('folder.deleteKeptPastes', { count: summary.kept_pastes }))
+  if (!summary.deleted_pastes && !summary.kept_pastes) parts.push(t('folder.deleteEmpty'))
+  return parts.join(' ')
+}
+
+const deleteFolder = async () => {
+  let summary: DeleteSummary | undefined
+  try {
+    summary = (await client.get(`/api/v2/folder/${folder.value?.id}/delete-summary`)).data
+  } catch {
+    summary = undefined
+  }
   confirm.require({
-    message: t('folder.deleteConfirm'),
+    message: deleteMessage(summary),
     header: t('folder.deleteTitle'),
+    acceptLabel: t('common.delete'),
+    acceptProps: { severity: 'danger' },
+    rejectLabel: t('common.cancel'),
+    rejectProps: { severity: 'contrast', text: true },
     accept: async () => {
-      await client.delete(`/api/v2/folder/${folder.value?.id}`)
-      router.push({ name: 'home-page' })
+      try {
+        const result = (await client.delete(`/api/v2/folder/${folder.value?.id}`)).data
+        if (!result?.success) throw new Error()
+        router.push({ name: 'home-page' })
+      } catch {
+        toast.add({ severity: 'error', summary: t('folder.deleteFailed'), life: 5000 })
+      }
     },
   })
 }

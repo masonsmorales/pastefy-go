@@ -253,7 +253,18 @@
     "moveConfirm": "Move",
     "movedTo": "Moved to {{folder}}",
     "movedOut": "Taken out of its folder",
-    "moveFailed": "The paste couldn't be moved"
+    "moveFailed": "The paste couldn't be moved",
+    "deleteConfirmNamed": "Delete \"{{name}}\"? This can't be undone.",
+    "deleteSubfolders_one": "Its subfolder is deleted too.",
+    "deleteSubfolders_other": "Its {{count}} subfolders are deleted too.",
+    "deleteOwnPastes_one": "Warning: your paste in it will be deleted too.",
+    "deleteOwnPastes_other": "Warning: your {{count}} pastes in it will be deleted too.",
+    "deleteOwnerPastes_one": "Warning: the folder owner's paste in it will be deleted too.",
+    "deleteOwnerPastes_other": "Warning: the folder owner's {{count}} pastes in it will be deleted too.",
+    "deleteKeptPastes_one": "One paste by someone else will be taken out of the folder and kept.",
+    "deleteKeptPastes_other": "{{count}} pastes by other people will be taken out of the folder and kept.",
+    "deleteEmpty": "There are no pastes in it.",
+    "deleteFailed": "The folder couldn't be deleted"
   },
   "search": {
     "title": "Find the right paste faster",

@@ -60,7 +60,7 @@ This fork of [interaapps/pastefy](https://github.com/interaapps/pastefy) adds:
 8. **File uploads** next to text pastes, up to 10 MB by default (`PASTEFY_UPLOAD_MAX_SIZE`), with the same title, tags, visibility, expiry, folders, comments and stars as a paste.
 9. **Time zones**: every signed-in user can pick a time zone in **Settings → Account**. Every time in the web interface shows its zone (for example `Dec 28, 2026, 6:13 PM PST`), and every server log line starts with a full timestamp and zone.
 10. **Remember me** on sign-in, off by default. Without it, the session ends when the browser closes or after 8 hours without activity; with it, it lasts 30 days. Signing out ends the session on the server.
-11. **New folder** in the editor's folder picker (the gear's settings), so a paste can be filed in a new folder without leaving the editor.
+11. **New folder** in the editor's folder picker (the gear's settings), so a paste can be filed in a new folder without leaving the editor. **Delete folder** asks first and warns how many of the owner's pastes will be deleted with it and how many of other people's pastes will be kept.
 12. **Tools on the signed-in home**: signed-in users see the same **Preview**, **Convert** and **Utilities** tool links as the signed-out home page, plus **API docs**.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list. This fork is versioned **7.0.0**: the switch to Public-by-default changes what existing API and `curl` clients get, and API timestamps are now ISO-8601 in UTC, so it's a major version under [Semantic Versioning](https://semver.org/).

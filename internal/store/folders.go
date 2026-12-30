@@ -56,6 +56,35 @@ func (s *Store) RootFolders(userID string) []*Folder {
 	return s.Folders("WHERE `user_id` = ? AND `parent` IS NULL", userID)
 }
 
+// FolderDeleteSummary is what DeleteFolder would do, counted over the folder and its subfolders.
+type FolderDeleteSummary struct {
+	DeletedPastes int `json:"deleted_pastes"`
+	KeptPastes    int `json:"kept_pastes"`
+	Subfolders    int `json:"subfolders"`
+}
+
+// FolderDeleteSummary counts, over the folder and its subfolders, the folder owners' pastes DeleteFolder would delete
+// (private ones included), other people's pastes it would take out and keep, and the subfolders.
+func (s *Store) FolderDeleteSummary(f *Folder) *FolderDeleteSummary {
+	sum := &FolderDeleteSummary{}
+	s.addToDeleteSummary(f, sum)
+	return sum
+}
+
+func (s *Store) addToDeleteSummary(f *Folder, sum *FolderDeleteSummary) {
+	for _, p := range s.Pastes("WHERE `folder` = ?", Deref(f.Key)) {
+		if f.UserID != nil && Deref(p.UserID) == *f.UserID {
+			sum.DeletedPastes++
+		} else {
+			sum.KeptPastes++
+		}
+	}
+	for _, child := range s.ChildFolders(f) {
+		sum.Subfolders++
+		s.addToDeleteSummary(child, sum)
+	}
+}
+
 // DeleteFolder removes the folder and its sub-folders. The folder owner's pastes in it are deleted, whatever their
 // visibility; other users' pastes (filed there by an admin) are kept and taken out of the folder.
 func (s *Store) DeleteFolder(f *Folder) error {

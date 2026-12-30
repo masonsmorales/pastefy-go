@@ -94,6 +94,23 @@ func (h *handlers) folder(c *httpx.Ctx) (any, error) {
 // deleteFolder is DELETE /api/v2/folder/{id}: the owner or an admin removes the folder with its sub-folders and
 // every paste in them. The Java server kept private pastes and left them pointing at the removed folder; all
 // pastes are removed now. Anyone else gets {"success": false}.
+// folderDeleteSummary is GET /api/v2/folder/{id}/delete-summary: the counts for the delete confirmation (the
+// owner's pastes that would be deleted, other people's pastes that would be taken out and kept, and subfolders). Only
+// the folder's owner and admins can see it; it has no paste content.
+func (h *handlers) folderDeleteSummary(c *httpx.Ctx) (any, error) {
+	if err := permit(c, "folders:read"); err != nil {
+		return nil, err
+	}
+	f := h.a.Store.FolderByKey(c.Param("id"))
+	if f == nil {
+		return nil, httpx.NotFound()
+	}
+	if store.Deref(f.UserID) != c.User.ID && !c.User.IsAdmin() {
+		return nil, httpx.PermissionsDenied()
+	}
+	return h.a.Store.FolderDeleteSummary(f), nil
+}
+
 func (h *handlers) deleteFolder(c *httpx.Ctx) (any, error) {
 	if err := permit(c, "folders:delete"); err != nil {
 		return nil, err
