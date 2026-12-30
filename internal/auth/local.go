@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -190,9 +191,14 @@ func (l *Local) SetPassword(u *store.User, newPassword string, keepAuthKeyID int
 
 // ---- Password reset codes ----
 
+var resetCodeMu sync.Mutex
+
 // IssueResetCode creates a new reset code for the user (replacing any earlier one) and returns it in display form,
 // for example ABCD-EF23. Only a SHA-256 hash of the code is stored.
 func (l *Local) IssueResetCode(u *store.User) (string, error) {
+	// One at a time, so two requests at once (a double click) can't both delete before both insert and leave two codes.
+	resetCodeMu.Lock()
+	defer resetCodeMu.Unlock()
 	if _, err := l.a.DB.Exec("DELETE FROM `pastefy_password_reset_codes` WHERE `user_id` = ?", u.ID); err != nil {
 		return "", err
 	}

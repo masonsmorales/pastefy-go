@@ -47,12 +47,19 @@ func (p *ListParams) SetFilter(field string, value any) *ListParams {
 }
 
 // Guard limits the list to what the requester may see: admins see everything; others see public pastes plus, when
-// signed in, their own and the ones they starred.
+// signed in, their own and the ones they starred, unless the owner has since made a starred paste private.
 func (p *ListParams) Guard(c *httpx.Ctx) *ListParams {
 	or := []any{}
 	if c.User == nil || !c.User.IsAdmin() {
 		if c.User != nil {
-			or = append(or, map[string]any{"userId": c.User.ID}, map[string]any{"starredBy": c.User.ID})
+			starredNotPrivate := map[string]any{"$and": []any{
+				map[string]any{"starredBy": c.User.ID},
+				map[string]any{"$or": []any{
+					map[string]any{"visibility": map[string]any{"$ne": store.VisibilityPrivate}},
+					map[string]any{"visibility": map[string]any{"$null": true}},
+				}},
+			}}
+			or = append(or, map[string]any{"userId": c.User.ID}, starredNotPrivate)
 		}
 		or = append(or, map[string]any{"visibility": store.VisibilityPublic})
 	}

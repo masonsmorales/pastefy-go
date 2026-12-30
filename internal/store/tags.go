@@ -46,6 +46,6 @@ func (s *Store) TagOrCreate(tag string) *TagListing {
 // UpdateTagCount recounts the pastes with the tag.
 func (s *Store) UpdateTagCount(tag string) {
 	t := s.TagOrCreate(tag)
-	t.PasteCount = Ptr(s.DB.Count("SELECT COUNT(*) FROM `pastefy_paste_tags` WHERE `tag` = ?", tag))
+	t.PasteCount = Ptr(s.DB.Count("SELECT COUNT(*) FROM `pastefy_paste_tags` WHERE `tag` = ?", t.Tag))
 	s.DB.Update("tag_listing", t)
 }

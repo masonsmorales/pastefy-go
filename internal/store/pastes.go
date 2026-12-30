@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"log"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -237,9 +238,14 @@ func (s *Store) EngagementScore(p *Paste) int {
 	return Deref(score)
 }
 
+// interestMu makes AddInterest's read-then-write one step, so concurrent stars and views (run on the async workers)
+// neither lose updates nor create a second engagement row for a paste.
+var interestMu sync.Mutex
+
 // AddInterest adds to a paste's engagement score (stars, views), updates the search index and may queue an AI
 // summary.
 func (s *Store) AddInterest(p *Paste, score int) {
+	interestMu.Lock()
 	var e PublicPasteEngagement
 	err := s.DB.Get(&e, "SELECT * FROM `pastefy_public_paste_engagements` WHERE `paste_id` = ? LIMIT 1", p.ID)
 	now := Now()
@@ -251,6 +257,7 @@ func (s *Store) AddInterest(p *Paste, score int) {
 		e.UpdatedAt = now
 		s.DB.Update("public_paste_engagements", &e)
 	}
+	interestMu.Unlock()
 	if s.Search != nil {
 		s.Search.UpdateEngagement(p)
 	}
