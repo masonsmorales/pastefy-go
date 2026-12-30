@@ -236,8 +236,22 @@ func edit(a *app.App) httpx.Handler {
 		if req.Content != nil {
 			p.SetContent(*req.Content)
 		}
-		if req.Folder != nil {
-			p.Folder = req.Folder
+		if req.Folder != nil && *req.Folder != store.Deref(p.Folder) {
+			if *req.Folder == "" {
+				// "" takes the paste out of its folder
+				p.Folder = nil
+			} else {
+				target := a.Store.FolderByKey(*req.Folder)
+				if target == nil {
+					return nil, httpx.Errorf(400, "That folder doesn't exist")
+				}
+				// Admins can file any paste in any folder; everyone else only in their own folders. The paste keeps
+				// its owner.
+				if !c.User.IsAdmin() && store.Deref(target.UserID) != c.User.ID {
+					return nil, httpx.Errorf(403, "You can only put a paste in one of your own folders")
+				}
+				p.Folder = target.Key
+			}
 		}
 		if req.Type != nil {
 			p.Type = req.Type

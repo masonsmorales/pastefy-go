@@ -14,7 +14,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - Requests that fail validation or send unreadable JSON now get 400 instead of 500. Requests over the rate limit get 429 instead of 500. A list filter or sort on an unknown field gets 400 instead of a database error, and editing or deleting an unknown user in the admin API gets 404 instead of 500.
 - `filter_tags` now works without Elasticsearch (pastes with any of the tags), so tag pages list only that tag's pastes. Before, it was ignored unless Elasticsearch was on.
 - The trending list (sort by engagement) is ordered by engagement and paged once. Before, it came back in id order and every page after the first was empty.
-- Deleting a folder deletes all its pastes, private ones included. Before, private pastes were left behind with no folder.
+- Deleting a folder deletes all of its owner's pastes in it, private ones included. The Java server left the owner's private pastes behind, still pointing to the deleted folder. Other users' pastes that an admin filed there are kept and taken out of the folder, as in the Java server.
 - Responses are always JSON; the Java server could also answer in YAML or form encoding when asked through `Accept`.
 - `HTTP_SERVER_MIN_THREADS`, `HTTP_SERVER_MIN_MAXTHREADS` and `HTTP_SERVER_MIN_MAXTHREADS_CPU_MULTIPLIER` had no effect, because the Java server read them before settings loaded. They now set how many requests the server handles at once, with the same formula: the larger of the first two, where `HTTP_SERVER_MIN_MAXTHREADS` defaults to CPU count × multiplier (16 on 4 CPUs). Further requests wait, as they waited for a worker thread in the Java server.
 - The README's custom OIDC example used `OAUTH2_CUSTOM_*` names, which Pastefy never read. It now uses the `OAUTH2_OIDC_*` names the code reads.
@@ -77,6 +77,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - Admins can change any paste's visibility from the admin **Pastes** page. A paste with no owner can't be made Private, because nobody could open it; `PUT /api/v2/paste/{id}` refuses that with a 400.
 - The admin **Pastes** page can list only pastes by signed-in users (`?owner=users`).
 - The admin **Folders** page lists every user's folders with their owner, searchable by name, and links to each folder and to its owner's pastes. The admin **Tags** page lists every tag with its paste count, searchable, and links to each tag.
+- Admins can move any paste, text or file upload, into any user's folder, or out of its folder, with **Move to folder** on the admin **Pastes** page. The paste keeps its owner; only its folder changes. Each row there shows the folder the paste is in. Through the API, send `folder` in `PUT /api/v2/paste/{id}`: a folder ID, or `""` to take the paste out of its folder.
 - The admin **Pastes** page can list only pastes stored in S3 (`?storage=s3`), shown as a **Stored in S3** filter you can clear. Pastes' `storageType` can now be used in API list filters.
 - The signed-in home page has a **Tools and API** section with the same **Preview**, **Convert** and **Utilities** tiles and **Open tools** link as the signed-out home, plus an **API docs** link. It's there for every signed-in user, not only admins.
 - **New folder** in the editor's folder picker creates a folder and files the paste in it, without leaving the editor.
@@ -111,6 +112,8 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 ### Security
 - Google and Microsoft logins are protected against login CSRF and code interception. Each login uses a single-use `state` bound to the browser by an HttpOnly, SameSite=Lax cookie, plus PKCE S256 and a nonce. ID tokens are checked for RS256 signature (against the provider's JWKS), issuer, audience, `azp`, expiry and nonce.
 - Accounts are matched on the provider's stable subject ID, never on email address.
+- `PUT /api/v2/paste/{id}` accepted any `folder` value without checking it, so an owner could file their paste in someone else's folder, where it showed up and was deleted along with that folder. The folder now has to exist (400 otherwise), and only admins can use a folder they don't own (403 otherwise). A paste whose folder isn't being changed can still be edited.
+- A folder shows its owner another user's paste, filed there by an admin, only when that paste isn't Private. Deleting a folder deletes only the folder owner's pastes in it; other people's pastes that an admin filed there are taken out of the folder and kept.
 - Someone who had starred a paste could still read its full content in their starred list, their paste list and search after its owner made it Private. A star now only lists someone else's paste while it isn't Private; the owner and admins still see it.
 - Password reset codes are stored only as SHA-256 hashes. They expire after 15 minutes and stop working after 5 wrong guesses. Reset requests don't reveal whether an email address has an account.
 - Password hashes are never included in API responses.

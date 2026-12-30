@@ -39,7 +39,9 @@ func (s *Store) SaveFolder(f *Folder) error {
 // FolderPastes returns the folder's pastes, newest change first. Private pastes are left out unless showPrivate.
 func (s *Store) FolderPastes(f *Folder, showPrivate bool) []*Paste {
 	if showPrivate {
-		return s.Pastes("WHERE `folder` = ? ORDER BY `updated_at` DESC", Deref(f.Key))
+		// An admin can file someone else's paste here; its private pastes stay hidden from the folder's owner
+		return s.Pastes("WHERE `folder` = ? AND (`visibility` IS NULL OR `visibility` != ? OR `user_id` = ?) ORDER BY `updated_at` DESC",
+			Deref(f.Key), VisibilityPrivate, Deref(f.UserID))
 	}
 	return s.Pastes("WHERE `folder` = ? AND (`visibility` IS NULL OR `visibility` != ?) ORDER BY `updated_at` DESC", Deref(f.Key), VisibilityPrivate)
 }
@@ -54,10 +56,18 @@ func (s *Store) RootFolders(userID string) []*Folder {
 	return s.Folders("WHERE `user_id` = ? AND `parent` IS NULL", userID)
 }
 
-// DeleteFolder removes the folder, all pastes in it and its sub-folders.
+// DeleteFolder removes the folder and its sub-folders. The folder owner's pastes in it are deleted, whatever their
+// visibility; other users' pastes (filed there by an admin) are kept and taken out of the folder.
 func (s *Store) DeleteFolder(f *Folder) error {
-	for _, p := range s.FolderPastes(f, true) {
-		s.DeletePaste(p)
+	for _, p := range s.Pastes("WHERE `folder` = ?", Deref(f.Key)) {
+		if f.UserID != nil && Deref(p.UserID) == *f.UserID {
+			s.DeletePaste(p)
+			continue
+		}
+		p.Folder = nil
+		if err := s.SavePaste(p); err != nil {
+			log.Printf("taking paste %s out of folder %s failed: %v", p.Key, Deref(f.Key), err)
+		}
 	}
 	for _, child := range s.ChildFolders(f) {
 		s.DeleteFolder(child)

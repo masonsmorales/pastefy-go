@@ -244,7 +244,16 @@
     "name": "name",
     "create": "create",
     "deleteTitle": "Delete folder",
-    "deleteConfirm": "Are you sure you want to delete this folder?"
+    "deleteConfirm": "Are you sure you want to delete this folder?",
+    "moveTitle": "Move to folder",
+    "moveHint": "Choose where to file \"{{title}}\". It keeps its owner; only the folder changes.",
+    "moveLabel": "Folder",
+    "moveSearch": "Search folders",
+    "moveNoFolder": "No folder",
+    "moveConfirm": "Move",
+    "movedTo": "Moved to {{folder}}",
+    "movedOut": "Taken out of its folder",
+    "moveFailed": "The paste couldn't be moved"
   },
   "search": {
     "title": "Find the right paste faster",
@@ -1052,7 +1061,9 @@
         "private": "Private",
         "newestFirst": "Newest first",
         "oldestFirst": "Oldest first"
-      }
+      },
+      "moveToFolder": "Move to folder",
+      "inFolder": "In {{folder}}"
     },
     "adminFolders": {
       "searchByName": "Search folders by name",
