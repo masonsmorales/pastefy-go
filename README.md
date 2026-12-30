@@ -12,6 +12,7 @@
 <img src="./.github/screenshots/paste.png" width="100%" >
 
 Pastefy is an open source alternative to Gists or Pastebin.<br>
+This repository is a fork whose server is written in Go 1.27.5 (the upstream server is Java). It keeps the same API, settings and database tables, so an existing database works as it is.<br>
 You want to share some code to your friends or just save it for yourself? Just paste it.
 
 Try out the public instance https://pastefy.app <br>
@@ -127,13 +128,13 @@ Local login is on by default (`PASTEFY_LOCAL_AUTH=true`). On start, if no local 
 **Change a password from the command line** (works for `admin` and any other local account, and creates the admin account if it's missing):
 ```bash
 # Prompts twice without echoing; the password is never printed or logged
-docker compose exec -it pastefy java -jar /usr/local/lib/backend.jar admin set-password
-docker compose exec -it pastefy java -jar /usr/local/lib/backend.jar admin set-password --username alice
+docker compose exec -it pastefy pastefy admin set-password
+docker compose exec -it pastefy pastefy admin set-password --username alice
 
 # For scripts: read the password from standard input
-printf '%s\n' "$NEW_PASSWORD" | docker compose exec -T pastefy java -jar /usr/local/lib/backend.jar admin set-password --stdin
+printf '%s\n' "$NEW_PASSWORD" | docker compose exec -T pastefy pastefy admin set-password --stdin
 ```
-Without Docker, run `java -jar backend/target/backend.jar admin set-password` from the directory that has your `.env`. Setting a password this way signs that account out of its browser sessions.
+Without Docker, run `./pastefy admin set-password` from the directory that has your `.env`. Setting a password this way signs that account out of its browser sessions.
 
 **Change a password in the web interface:** signed-in local users open the user menu, then **Account settings** (or **Settings → Account**), and use **Change password**. It asks for the current password and signs the account out on other devices.
 
@@ -241,18 +242,19 @@ Pending Google and Microsoft logins are kept in memory for 10 minutes. If you ru
 See [Self-Hosting](https://docs.pastefy.app/self-hosting/index.html) for more options.
 
 ### Container-Less
+Needs Go 1.27.5 and Node.js. The web app is built into `web/dist/app` and compiled into the server binary.
 ```bash
-git clone https://github.com/interaapps/pastefy.git
-cd pastefy/frontend
-npm run install
+git clone https://github.com/masonsmorales/pastefy-go.git
+cd pastefy-go/frontend
+npm install
 npm run build
-cd ../backend
-mvn clean package
 cd ..
+go build -o pastefy ./cmd/pastefy
 cp .env.example .env
 nano .env
-java -jar backend/target/backend.jar
+./pastefy start
 ```
+`./pastefy --help` lists the other commands (`automigrate`, `admin set-password`, and the Elasticsearch and MinIO tools).
 Using intelliJ? Look at [Develop](#Develop)
 
 ## Configuration
@@ -271,14 +273,14 @@ On start, Pastefy checks every setting with a fixed form (true/false, numbers, s
 | `HTTP_SERVER_PORT` | `80` | 1 to 65535 |
 | `SERVER_NAME` | `http://localhost` | the public origin as an `http://` or `https://` URL, no trailing slash |
 | `HTTP_SERVER_CORS` | not set (no CORS header) | an origin, or `*` |
-| `HTTP_SERVER_TMP` | not set (the system's temporary folder) | a folder for multipart uploads |
+| `HTTP_SERVER_TMP` | not set | has no effect (uploads are written to `PASTEFY_UPLOAD_DIR/tmp`) |
 | `HTTP_SERVER_MIN_THREADS` | `8` | a whole number of at least 1 |
 | `HTTP_SERVER_MIN_MAXTHREADS` | CPU count × `HTTP_SERVER_MIN_MAXTHREADS_CPU_MULTIPLIER` | a whole number of at least 1 |
 | `HTTP_SERVER_MIN_MAXTHREADS_CPU_MULTIPLIER` | `4` | a whole number of at least 1 |
 | `PASTEFY_LOG_TIMEZONE` | the server's time zone | an IANA name such as `America/Los_Angeles`; only as a real environment variable, not in `.env` |
 | `PASTEFY_DEV` | `false` | `true` or `false` |
 
-The three `HTTP_SERVER_MIN_*` variables are read before settings are loaded, so they currently have no effect and the defaults always apply. This is upstream behavior.
+The three `HTTP_SERVER_MIN_*` variables are still checked on start, but they have no effect: the Go server doesn't use a fixed pool of threads. (In the Java server they were read before settings were loaded, so they had no effect there either.)
 
 **Database**
 
@@ -293,8 +295,8 @@ The three `HTTP_SERVER_MIN_*` variables are read before settings are loaded, so 
 | `DATABASE_FILE` | `sb.sqlite` | SQLite file path |
 | `DATABASE_POOL_MIN` | `20` | a whole number of at least 1 |
 | `DATABASE_POOL_MAX` | `50` | a whole number of at least 1 |
-| `DATABASE_CUSTOMPARAMS_CACHE_PREP_STMTS`, `..._USE_SERVER_PREP_STMTS`, `..._CACHE_RESULT_SET_METADATA`, `..._CACHE_SERVER_CONFIGURATION`, `..._MAINTAIN_TIME_STATS` | not set (the MySQL driver's default) | `true` or `false` |
-| `DATABASE_CUSTOMPARAMS_PREP_STMT_CACHE_SIZE`, `..._PREP_STMT_CACHE_SQL_LIMIT` | not set (the MySQL driver's default) | a whole number of at least 0 |
+| `DATABASE_CUSTOMPARAMS_CACHE_PREP_STMTS`, `..._USE_SERVER_PREP_STMTS`, `..._CACHE_RESULT_SET_METADATA`, `..._CACHE_SERVER_CONFIGURATION`, `..._MAINTAIN_TIME_STATS` | not set | `true` or `false`; checked but ignored (they were options of the Java MySQL driver) |
+| `DATABASE_CUSTOMPARAMS_PREP_STMT_CACHE_SIZE`, `..._PREP_STMT_CACHE_SQL_LIMIT` | not set | a whole number of at least 0; checked but ignored |
 | `PASTEFY_AUTOMIGRATE` | `true` | `true` or `false` |
 
 **Sign-in and sessions**
@@ -369,9 +371,9 @@ The three `HTTP_SERVER_MIN_*` variables are read before settings are loaded, so 
 | `REDIS_POOL_MAX` | `128` | a whole number of at least 1 |
 | `REDIS_POOL_MAX_IDLE` | `64` | a whole number of at least 0 |
 | `REDIS_POOL_MIN_IDLE` | `16` | a whole number of at least 0 |
-| `REDIS_POOL_TEXT_ON_BORROW` | `true` | `true` or `false` |
-| `REDIS_POOL_TEST_WHILE_IDLE` | `true` | `true` or `false` |
-| `REDIS_POOL_TIME_BETWEEN_EVICTION_MILLIS` | `30000` | a whole number |
+| `REDIS_POOL_TEXT_ON_BORROW` | `true` | `true` or `false`; checked but ignored |
+| `REDIS_POOL_TEST_WHILE_IDLE` | `true` | `true` or `false`; checked but ignored |
+| `REDIS_POOL_TIME_BETWEEN_EVICTION_MILLIS` | `30000` | a whole number; checked but ignored |
 | `REDIS_POOL_MIN_EVICTABLE_IDLE_TIME_MILLIS` | `60000` | a whole number |
 | `REDIS_POOL_TIMEOUT` | `1000` | a whole number of at least 0 |
 | `MINIO_SERVER` | not set (MinIO off) | endpoint |
@@ -435,30 +437,35 @@ OAUTH2_INTERAAPPS_CLIENT_SECRET=ASDFASDF
 
 #### Custom OIDC Example
 ```properties
-OAUTH2_CUSTOM_CLIENT_ID=CLIENT_ID
-OAUTH2_CUSTOM_CLIENT_SECRET=SECRET
-OAUTH2_CUSTOM_AUTH_ENDPOINT=https://accounts.interaapps.de/auth/oauth2
-OAUTH2_CUSTOM_TOKEN_ENDPOINT=https://accounts.interaapps.de/api/v2/authorization/oauth2/access_token
-OAUTH2_CUSTOM_USERINFO_ENDPOINT=https://accounts.interaapps.de/api/v2/oidc/userinfo
+OAUTH2_OIDC_CLIENT_ID=CLIENT_ID
+OAUTH2_OIDC_CLIENT_SECRET=SECRET
+OAUTH2_OIDC_AUTH_ENDPOINT=https://accounts.interaapps.de/auth/oauth2
+OAUTH2_OIDC_TOKEN_ENDPOINT=https://accounts.interaapps.de/api/v2/authorization/oauth2/access_token
+OAUTH2_OIDC_USERINFO_ENDPOINT=https://accounts.interaapps.de/api/v2/oidc/userinfo
 ```
 
 ## Develop
 
-#### Build frontend into the backend
+#### Server
 ```bash
-# You might want to build the frontend
+go test ./...                      # unit and end-to-end tests (SQLite; no database server needed)
+go run ./cmd/pastefy start         # reads .env from the current directory
+```
+The code is in `cmd/pastefy` (the command) and `internal/` (one package per area: `config`, `store` for the database, `httpx` for routing, `auth`, `oauth`, `pastes`, `api`, `integrations`).
+
+#### Build the frontend into the server
+```bash
 cd frontend
-npm build prod
+npm install
+npm run build    # writes ../web/dist/app, which go build embeds
 ```
 
 #### Frontend
-Run the backend (On port 1337) and then go to the frontend and run
+Run the server on port 1337 and then go to the frontend and run
 ```bash
 cd frontend
-npm run serve
+npm run dev
 ```
-
-We are using IntelliJ Idea and Visual Studio code.
 
 ### API
 You can find the docs of the Pastefy-Rest-APi here: [Docs](https://docs.pastefy.app/api/)

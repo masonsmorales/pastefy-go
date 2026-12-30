@@ -5,22 +5,28 @@ COPY frontend/package*.json ./app/
 
 RUN npm --prefix app install
 COPY frontend app
-RUN npm run --prefix app build
+# vite writes the build to ../web/dist/app
+RUN mkdir -p /web/dist && npm run --prefix app build
 
 
-FROM --platform=$BUILDPLATFORM maven:3.9.14-eclipse-temurin-17 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
+ARG TARGETOS
+ARG TARGETARCH
 
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd cmd
+COPY internal internal
+COPY web web
+COPY --from=frontend /web/dist/app web/dist/app
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /out/pastefy ./cmd/pastefy
+
+FROM alpine:3
+RUN apk add --no-cache ca-certificates tzdata
+COPY --from=build /out/pastefy /usr/local/bin/pastefy
+# The working directory is / as in the Java image, so relative paths (.env, admin-initial-password) stay the same
 WORKDIR /
 
-COPY backend/src /home/app/src
-COPY backend/vendor-maven-repository /home/app/vendor-maven-repository
-COPY backend/pom.xml /home/app
-COPY --from=frontend backend/src/main/resources/static /home/app/src/main/resources/static
-RUN mvn -U -f /home/app/pom.xml clean package
-
-FROM eclipse-temurin:17
-COPY --from=build /home/app/target/backend.jar /usr/local/lib/backend.jar
-# COPY .env .env
-
-EXPOSE 1337
-ENTRYPOINT ["java","-jar","/usr/local/lib/backend.jar", "start"]
+EXPOSE 80
+ENTRYPOINT ["/usr/local/bin/pastefy", "start"]

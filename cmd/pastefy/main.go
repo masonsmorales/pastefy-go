@@ -12,6 +12,8 @@ import (
 	"log"
 	"os"
 	"strings"
+	// Time zone names work even where the system has no zone database
+	_ "time/tzdata"
 
 	"github.com/masonsmorales/pastefy-go/internal/app"
 	"github.com/masonsmorales/pastefy-go/internal/config"

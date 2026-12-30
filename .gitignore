@@ -1,3 +1,5 @@
 .env
 package-lock.json
 .DS_Store
+/web/dist/app/
+frontend/node_modules/
