@@ -698,7 +698,10 @@ func TestE2EThumbnailAndMeta(t *testing.T) {
 	expect(t, "thumbnail", sp(r.header.Get("Content-Type"), img.Bounds().Dx(), "x", img.Bounds().Dy()), "image/png 1027 x 471")
 	r = ts.do("GET", "/"+priv+"/thumbnail.png", "", nil)
 	expect(t, "private paste has no thumbnail (web app answers)", strings.HasPrefix(r.header.Get("Content-Type"), "text/html"), true)
+	// Rendering the first image can take over 5 s under -race with coverage, which ends the limiter's window. Quick
+	// requests after it make the limit hold either way: three are allowed per window, so the fourth is refused.
 	ts.do("GET", "/"+enc+"/thumbnail.png", "", nil)
+	ts.do("GET", "/"+priv+"/thumbnail.png", "", nil)
 	expect(t, "fourth thumbnail in 5 s is rate limited", ts.do("GET", "/"+pid+"/thumbnail.png", "", nil).status, 429)
 
 	// Meta tags off: paste pages are the plain web app

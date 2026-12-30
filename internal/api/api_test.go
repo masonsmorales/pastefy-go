@@ -25,6 +25,12 @@ type testServer struct {
 
 func newTestServer(t *testing.T, env ...string) *testServer {
 	t.Helper()
+	return newTestServerWith(t, nil, env...)
+}
+
+// newTestServerWith is newTestServer with more routes registered (after this package's) before the server starts.
+func newTestServerWith(t *testing.T, more func(*app.App), env ...string) *testServer {
+	t.Helper()
 	dir := t.TempDir()
 	environ := append([]string{
 		"DATABASE_DRIVER=sqlite",
@@ -43,6 +49,9 @@ func newTestServer(t *testing.T, env ...string) *testServer {
 	}
 	a.SetupMiddleware()
 	Register(a)
+	if more != nil {
+		more(a)
+	}
 	ts := &testServer{t: t, a: a, srv: httptest.NewServer(a.Router), keys: map[string]string{}}
 	t.Cleanup(ts.srv.Close)
 
