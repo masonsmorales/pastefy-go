@@ -280,7 +280,7 @@ On start, Pastefy checks every setting with a fixed form (true/false, numbers, s
 | `PASTEFY_LOG_TIMEZONE` | the server's time zone | an IANA name such as `America/Los_Angeles`; only as a real environment variable, not in `.env` |
 | `PASTEFY_DEV` | `false` | `true` or `false` |
 
-The three `HTTP_SERVER_MIN_*` variables are still checked on start, but they have no effect: the Go server doesn't use a fixed pool of threads. (In the Java server they were read before settings were loaded, so they had no effect there either.)
+The three `HTTP_SERVER_MIN_*` variables set how many requests the server handles at once: the larger of `HTTP_SERVER_MIN_THREADS` and `HTTP_SERVER_MIN_MAXTHREADS` (16 on a 4-CPU machine with the defaults). Further requests wait for a free slot. The Java server used the same number as its worker thread count; the start-up log line shows the value.
 
 **Database**
 

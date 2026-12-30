@@ -10,13 +10,16 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 
 ### Changed
 - **The server is now written in Go 1.27.5.** The Java backend is removed. The HTTP API, the environment variables and their defaults, and the database tables are unchanged, so an existing database works as it is: the Go server's automigration makes no change to a database the Java server created, and passwords hashed by the Java server still work. The web app is the same Vue app, compiled into the server binary.
-- The Docker image runs one Go binary on Alpine. It declares port 80, the server's default (the Java image declared 1337). Use `pastefy admin set-password` instead of `java -jar /usr/local/lib/backend.jar admin set-password`.
+- The Docker image runs one Go binary on Alpine. Use `pastefy admin set-password` instead of `java -jar /usr/local/lib/backend.jar admin set-password`.
 - Requests that fail validation or send unreadable JSON now get 400 instead of 500. Requests over the rate limit get 429 instead of 500. A list filter or sort on an unknown field gets 400 instead of a database error, and editing or deleting an unknown user in the admin API gets 404 instead of 500.
 - `filter_tags` now works without Elasticsearch (pastes with any of the tags), so tag pages list only that tag's pastes. Before, it was ignored unless Elasticsearch was on.
 - The trending list (sort by engagement) is ordered by engagement and paged once. Before, it came back in id order and every page after the first was empty.
 - Deleting a folder deletes all its pastes, private ones included. Before, private pastes were left behind with no folder.
 - Responses are always JSON; the Java server could also answer in YAML or form encoding when asked through `Accept`.
-- `HTTP_SERVER_MIN_THREADS`, `HTTP_SERVER_MIN_MAXTHREADS`, `HTTP_SERVER_MIN_MAXTHREADS_CPU_MULTIPLIER`, the `DATABASE_CUSTOMPARAMS_*` variables, `REDIS_POOL_TEXT_ON_BORROW`, `REDIS_POOL_TEST_WHILE_IDLE` and `REDIS_POOL_TIME_BETWEEN_EVICTION_MILLIS` are still checked on start but have no effect, because they configured Java libraries.
+- `HTTP_SERVER_MIN_THREADS`, `HTTP_SERVER_MIN_MAXTHREADS` and `HTTP_SERVER_MIN_MAXTHREADS_CPU_MULTIPLIER` had no effect, because the Java server read them before settings loaded. They now set how many requests the server handles at once, with the same formula: the larger of the first two, where `HTTP_SERVER_MIN_MAXTHREADS` defaults to CPU count × multiplier (16 on 4 CPUs). Further requests wait, as they waited for a worker thread in the Java server.
+- The README's custom OIDC example used `OAUTH2_CUSTOM_*` names, which Pastefy never read. It now uses the `OAUTH2_OIDC_*` names the code reads.
+- The Dockerfile declared port 1337, but Pastefy listens on 80 unless `HTTP_SERVER_PORT` says otherwise. It now declares 80.
+- The `DATABASE_CUSTOMPARAMS_*` variables, `REDIS_POOL_TEXT_ON_BORROW`, `REDIS_POOL_TEST_WHILE_IDLE` and `REDIS_POOL_TIME_BETWEEN_EVICTION_MILLIS` are still checked on start but have no effect, because they configured Java libraries.
 - The `syncelastic`, `syncminio` and `movesmallfilestodb` commands use the thread count given with `-t`, and stop with a message when their service isn't configured. `syncminio` skips uploaded files.
 
 ### Fixed
@@ -26,7 +29,6 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - A paste without a title gets a thumbnail, and the thumbnail response no longer has an error message after the image.
 - With meta tags on, an address such as `/settings` shows the web app instead of an error.
 - AI answers wrapped in a Markdown code block are read instead of failing the job.
-- The README's custom OpenID Connect example uses the variable names the server reads (`OAUTH2_OIDC_*`).
 
 ## [7.0.0] - 2026-12-29
 

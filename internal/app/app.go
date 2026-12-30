@@ -313,7 +313,7 @@ func (a *App) Run() error {
 
 	srv := &http.Server{
 		Addr:              ":" + strconv.Itoa(port),
-		Handler:           a.Router,
+		Handler:           limitConcurrency(a.MaxConcurrentRequests(), a.Router),
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -321,7 +321,7 @@ func (a *App) Run() error {
 	if err != nil {
 		return fmt.Errorf("can't listen on port %d: %w", port, err)
 	}
-	log.Printf("HTTP server started on port %d", port)
+	log.Printf("HTTP server started on port %d (up to %d requests at a time)", port, a.MaxConcurrentRequests())
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
 	select {
