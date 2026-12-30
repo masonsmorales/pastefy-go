@@ -1,0 +1,136 @@
+// Package pastes holds the paste endpoints. This file is the shared paste list (used by GET /api/v2/paste, the
+// public lists and the user's lists), a port of the Java server's PasteQueryBuilder and PasteQueryParameters.
+package pastes
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/masonsmorales/pastefy-go/internal/app"
+	"github.com/masonsmorales/pastefy-go/internal/httpx"
+	"github.com/masonsmorales/pastefy-go/internal/resp"
+	"github.com/masonsmorales/pastefy-go/internal/store"
+)
+
+// ListParams are the list parameters of a paste list.
+type ListParams struct {
+	store.ListParams
+	FilterTags     []string // filter_tags=a,b: pastes that have every one of these tags
+	ShortenContent bool     // shorten_content=true
+}
+
+// ParseListParams reads the paste list parameters; the default sort is createdAt (newest first).
+func ParseListParams(a *app.App, c *httpx.Ctx) (*ListParams, error) {
+	lp, err := a.ListParams(c, "createdAt")
+	if err != nil {
+		return nil, err
+	}
+	p := &ListParams{ListParams: lp}
+	if c.QueryHas("filter_tags") {
+		for _, t := range strings.Split(c.Query("filter_tags"), ",") {
+			if t != "" {
+				p.FilterTags = append(p.FilterTags, t)
+			}
+		}
+	}
+	p.ShortenContent = strings.EqualFold(c.Query("shorten_content"), "true")
+	return p, nil
+}
+
+// SetFilter sets a top-level filter (field -> value or operator object).
+func (p *ListParams) SetFilter(field string, value any) *ListParams {
+	if p.Filters == nil {
+		p.Filters = map[string]any{}
+	}
+	p.Filters[field] = value
+	return p
+}
+
+// Guard limits the list to what the requester may see: admins see everything; others see public pastes plus, when
+// signed in, their own and the ones they starred.
+func (p *ListParams) Guard(c *httpx.Ctx) *ListParams {
+	or := []any{}
+	if c.User == nil || !c.User.IsAdmin() {
+		if c.User != nil {
+			or = append(or, map[string]any{"userId": c.User.ID}, map[string]any{"starredBy": c.User.ID})
+		}
+		or = append(or, map[string]any{"visibility": store.VisibilityPublic})
+	}
+	return p.SetFilter("$or", or)
+}
+
+// Searcher runs paste lists on Elasticsearch when it is configured (set by the elastic package).
+type Searcher interface {
+	SearchPastes(c *httpx.Ctx, p *ListParams) ([]*resp.Paste, error)
+}
+
+var searcher Searcher
+
+// SetSearcher makes paste lists use Elasticsearch.
+func SetSearcher(s Searcher) { searcher = s }
+
+// List returns a page of pastes. With guarded, the list is limited as Guard describes.
+func List(a *app.App, c *httpx.Ctx, p *ListParams, guarded bool) ([]*resp.Paste, error) {
+	if guarded {
+		p.Guard(c)
+	}
+	if searcher != nil {
+		return searcher.SearchPastes(c, p)
+	}
+	q := store.PastesTable.NewQuery()
+	q.Hook = func(field, op, value string) (string, []any, bool) {
+		if field != "starredBy" {
+			return "", nil, false
+		}
+		return "EXISTS (SELECT 1 FROM `pastefy_paste_stars` s WHERE s.`paste` = `pastefy_pastes`.`key` AND s.`user_id` = ?)", []any{value}, true
+	}
+	for _, tag := range p.FilterTags {
+		q.Where("EXISTS (SELECT 1 FROM `pastefy_paste_tags` t WHERE t.`paste` = `pastefy_pastes`.`key` AND t.`tag` = ?)", tag)
+	}
+	if err := q.ApplyFilters(p.Filters); err != nil {
+		return nil, filterError(err)
+	}
+	q.Search(p.Search)
+
+	from := "`pastefy_pastes`"
+	sortParam := p.Sort
+	if strings.Contains(strings.ReplaceAll(sortParam, "+", ""), "engagementScore") {
+		// Most engaged first; pastes without engagement come last
+		from += " LEFT JOIN `pastefy_public_paste_engagements` e ON e.`paste_id` = `pastefy_pastes`.`id`"
+		asc := strings.Contains(sortParam, "+engagementScore")
+		if asc {
+			q.OrderRaw("COALESCE(e.`score`, 0) ASC")
+		} else {
+			q.OrderRaw("COALESCE(e.`score`, 0) DESC")
+		}
+		var rest []string
+		for _, f := range strings.Split(sortParam, ",") {
+			if strings.TrimSpace(strings.ReplaceAll(f, "+", "")) != "engagementScore" {
+				rest = append(rest, f)
+			}
+		}
+		sortParam = strings.Join(rest, ",")
+		q.OrderRaw("`pastefy_pastes`.`id` DESC")
+	}
+	if err := q.ApplySort(sortParam); err != nil {
+		return nil, filterError(err)
+	}
+	clause, args := q.Clause()
+	args = append(args, p.PageLimit, p.PageLimit*(p.Page-1))
+	var rows []*store.Paste
+	if err := a.DB.Select(&rows, "SELECT `pastefy_pastes`.* FROM "+from+clause+" LIMIT ? OFFSET ?", args...); err != nil {
+		return nil, err
+	}
+	out := make([]*resp.Paste, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, resp.PasteFor(a, c, row, true, true))
+	}
+	return out, nil
+}
+
+func filterError(err error) error {
+	if errors.Is(err, store.ErrUnknownField) {
+		return httpx.Validation(err.Error())
+	}
+	return err
+}

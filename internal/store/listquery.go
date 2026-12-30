@@ -98,6 +98,9 @@ func (q *Query) Column(field string) (string, bool) {
 	return col, ok
 }
 
+// qualified returns the column with its table, so queries with joins stay unambiguous.
+func (q *Query) qualified(col string) string { return "`" + TablePrefix + q.t.Name + "`.`" + col + "`" }
+
 // Search adds a LIKE search over the table's searchable columns.
 func (q *Query) Search(s string) *Query {
 	if s == "" || len(q.t.Searchable) == 0 {
@@ -105,7 +108,7 @@ func (q *Query) Search(s string) *Query {
 	}
 	var ors []string
 	for _, col := range q.t.Searchable {
-		ors = append(ors, "`"+col+"` LIKE ?")
+		ors = append(ors, q.qualified(col)+" LIKE ?")
 		q.args = append(q.args, "%"+s+"%")
 	}
 	q.conds = append(q.conds, "("+strings.Join(ors, " OR ")+")")
@@ -122,7 +125,7 @@ func (q *Query) Order(field string, desc bool) error {
 	if desc {
 		dir = "DESC"
 	}
-	q.orders = append(q.orders, "`"+col+"` "+dir)
+	q.orders = append(q.orders, q.qualified(col)+" "+dir)
 	return nil
 }
 
@@ -279,7 +282,7 @@ func (q *Query) fieldCond(field, op string, v any) (string, []any, error) {
 	if q.t.Bools[col] {
 		arg = value == "true" || value == "1"
 	}
-	quoted := "`" + col + "`"
+	quoted := q.qualified(col)
 	switch op {
 	case "$eq":
 		return quoted + " = ?", []any{arg}, nil

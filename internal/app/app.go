@@ -53,6 +53,9 @@ type App struct {
 	AnalyticsEnabled bool
 	// ElasticEnabled reports whether Elasticsearch is configured.
 	ElasticEnabled bool
+	// AI and Analytics are nil when the feature is off.
+	AI        AIService
+	Analytics Analytics
 
 	// HomeHTML is index.html with the custom header and body and the plugin list filled in ("" when the web app
 	// isn't built in).
