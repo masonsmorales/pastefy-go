@@ -20,6 +20,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - The `syncelastic`, `syncminio` and `movesmallfilestodb` commands use the thread count given with `-t`, and stop with a message when their service isn't configured. `syncminio` skips uploaded files.
 
 ### Fixed
+- **Security:** a Discord sign-in with an invalid code now shows an error. Before, it created a new blank account and signed the browser in to it. No sign-in provider can create an account without telling which account signed in.
 - A footer link with nothing after `=` in `PASTEFY_INFO_CUSTOM_FOOTER` no longer makes `/api/v2/app/info` fail.
 - With Elasticsearch, changing a paste's tags no longer clears them in the search index, and a paste counts as indexed only after indexing succeeded.
 - A paste without a title gets a thumbnail, and the thumbnail response no longer has an error message after the image.

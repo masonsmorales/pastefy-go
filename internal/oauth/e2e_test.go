@@ -510,13 +510,20 @@ func TestPlainProviders(t *testing.T) {
 		t.Errorf("interaapps refusal body %s", r.body)
 	}
 
-	// Java quirk kept on purpose: Discord's token error isn't checked, so the profile call fails quietly and a blank
-	// account (no auth id, name or e-mail) is created and signed in
-	before := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users` WHERE `auth_provider` = 'DISCORD' AND `auth_id` IS NULL")
-	keyFrom(t, e.get(OAuth2Prefix+"/discord/callback?code=deny"))
-	keyFrom(t, e.get(OAuth2Prefix+"/discord/callback?code=deny"))
-	if after := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users` WHERE `auth_provider` = 'DISCORD' AND `auth_id` IS NULL"); after != before+2 {
-		t.Errorf("discord refusal: %d blank users, want %d", after, before+2)
+	// Discord refusing the code is an error too, and no account is created (the Java server created a blank
+	// account and signed the browser in)
+	before := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users` WHERE `auth_provider` = 'DISCORD'")
+	for i := 0; i < 2; i++ {
+		r := e.get(OAuth2Prefix + "/discord/callback?code=deny")
+		if r.status != 500 || strings.Contains(r.body, "key=") {
+			t.Errorf("discord refused code: %d %s", r.status, r.body)
+		}
+	}
+	if after := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users` WHERE `auth_provider` = 'DISCORD'"); after != before {
+		t.Errorf("discord refusal created %d accounts", after-before)
+	}
+	if n := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users` WHERE `auth_id` IS NULL AND `auth_provider` != 'LOCAL'"); n != 0 {
+		t.Errorf("%d accounts without a provider id", n)
 	}
 }
 
@@ -583,5 +590,26 @@ func TestOIDCStartFailsWhenDiscoveryUnreachable(t *testing.T) {
 	}
 	if _, _, ok := r.cookie("pastefy_oidc_google"); ok {
 		t.Error("binding cookie set on a failed start")
+	}
+}
+
+// A provider that answers without an account id never gets a blank account signed in.
+func TestCallbackWithoutAccountIDRefused(t *testing.T) {
+	e := newEnv(t, nil)
+	req := httptest.NewRequest(http.MethodGet, OAuth2Prefix+"/discord/callback", nil)
+	w := httptest.NewRecorder()
+	before := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users`")
+	var gotErr error
+	e.a.Router.Get("/test-blank-profile", func(c *httpx.Ctx) (any, error) {
+		_, gotErr = e.s.handleCallback(c, "discord", &callbackResult{profile: staticProfile(&Profile{Name: store.Ptr("nobody")})})
+		return nil, gotErr
+	})
+	req.URL.Path = "/test-blank-profile"
+	e.a.Router.ServeHTTP(w, req)
+	if w.Code != 401 || !strings.Contains(w.Body.String(), "AuthenticationException") {
+		t.Errorf("got %d %s", w.Code, w.Body.String())
+	}
+	if after := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users`"); after != before {
+		t.Errorf("%d accounts created", after-before)
 	}
 }

@@ -174,6 +174,10 @@ func (s *Strategy) handleCallback(c *httpx.Ctx, providerName string, cb *callbac
 	if err != nil {
 		return nil, providerError(err)
 	}
+	if profile.ID == nil || *profile.ID == "" {
+		// Without an account id from the provider there is no one to sign in; never create a blank account
+		return nil, httpx.Authentication("Sign-in failed: " + providerName + " didn't confirm which account signed in")
+	}
 
 	var user *store.User
 	if profile.ID != nil {

@@ -388,6 +388,11 @@ func (p *discordProvider) callback(ctx context.Context, q url.Values, callbackUR
 	if err != nil {
 		return nil, err
 	}
+	if access == nil || *access == "" {
+		// Discord refused the code (no access token). The Java server didn't check and signed the browser in to a
+		// new blank account; this is now refused like the other providers' refusals.
+		return nil, nil
+	}
 	refresh, err := data.optString("refresh_token")
 	if err != nil {
 		return nil, err
