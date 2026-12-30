@@ -53,6 +53,8 @@ type App struct {
 	AnalyticsEnabled bool
 	// ElasticEnabled reports whether Elasticsearch is configured.
 	ElasticEnabled bool
+	// CountIndexedPastes returns how many pastes Elasticsearch holds (nil when Elasticsearch is off).
+	CountIndexedPastes func() (int64, error)
 	// AI and Analytics are nil when the feature is off.
 	AI        AIService
 	Analytics Analytics
