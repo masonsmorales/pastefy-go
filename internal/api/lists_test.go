@@ -3,6 +3,7 @@ package api
 import (
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -545,4 +546,40 @@ func TestAdminVisibilityChanges(t *testing.T) {
 	ts.expectStatus("GET", "/api/v2/paste/alicep01", "alice", "", 200)
 	ts.expectStatus("GET", "/api/v2/paste/alicep01", "bob", "", 403)
 	ts.expectStatus("PUT", "/api/v2/paste/nope0000", "admin", body("PUBLIC"), 404)
+}
+
+// TestAdminPastesStorageFilter checks the admin Pastes page's "Stored in S3" filter (?storage=s3), which sends
+// {"$and":[{"storageType":"S3"}]}, and that the owner and admins still see a starred paste made private.
+func TestAdminPastesStorageFilter(t *testing.T) {
+	ts := newTestServerWith(t, func(a *app.App) { pastes.Register(a) })
+	ts.savePaste("db000001", "bob00001", store.VisibilityPublic, 1)
+	ts.savePaste("s3000001", "bob00001", store.VisibilityPublic, 2)
+	if _, err := ts.a.DB.Exec("UPDATE `pastefy_pastes` SET `storage_type` = 'S3' WHERE `key` = 's3000001'"); err != nil {
+		t.Fatal(err)
+	}
+	filter := url.QueryEscape(`{"$and":[{"storageType":"S3"}]}`)
+	for _, tt := range []struct {
+		name, query string
+		want        []string
+	}{
+		{"storageType", "filters=" + filter, []string{"s3000001"}},
+		{"storage_type column name", "filters=" + url.QueryEscape(`{"storage_type":"DATABASE"}`), []string{"db000001"}},
+	} {
+		got := ids(t, ts.expectStatus("GET", "/api/v2/paste?"+tt.query, "admin", "", 200))
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
+	}
+
+	ts.savePaste("bpriv002", "bob00001", store.VisibilityPrivate, 3)
+	ts.star("alice001", "bpriv002")
+	for _, who := range []string{"bob", "admin"} {
+		found := false
+		for _, id := range ids(t, ts.expectStatus("GET", "/api/v2/paste", who, "", 200)) {
+			found = found || id == "bpriv002"
+		}
+		if !found {
+			t.Errorf("%s should still see the private paste in the paste list", who)
+		}
+	}
 }

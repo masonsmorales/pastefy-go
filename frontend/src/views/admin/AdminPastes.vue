@@ -29,6 +29,8 @@ const userId = useRouteQuery('userId', '')
 const userName = useRouteQuery('userName', '')
 // 'users' lists only pastes made by signed-in users (the admin home's "Logged in Pastes" count)
 const owner = useRouteQuery<'users' | ''>('owner', '')
+// 's3' lists only pastes stored in MinIO/S3 (the admin home's "S3 Pastes" count)
+const storage = useRouteQuery<'s3' | ''>('storage', '')
 
 const visibilityOptions: Array<{ label: string; value: PasteVisibility | '' }> = [
   {
@@ -82,6 +84,7 @@ const listFilters = () => {
   if (visibility.value) conditions.push({ visibility: visibility.value })
   if (userId.value) conditions.push({ userId: userId.value })
   else if (owner.value === 'users') conditions.push({ userId: { $notNull: true } })
+  if (storage.value === 's3') conditions.push({ storageType: 'S3' })
   if (!conditions.length) return {}
   return { filters: JSON.stringify({ $and: conditions }) }
 }
@@ -120,7 +123,7 @@ const reloadFirstPage = () => {
 const debouncedReloadFirstPage = useDebounceFn(reloadFirstPage, 250)
 
 watch(page, () => load())
-watch([pageLimit, visibility, sort, userId, owner], () => reloadFirstPage())
+watch([pageLimit, visibility, sort, userId, owner, storage], () => reloadFirstPage())
 watch(search, () => debouncedReloadFirstPage())
 
 const clearUserFilter = () => {
@@ -130,6 +133,10 @@ const clearUserFilter = () => {
 
 const clearOwnerFilter = () => {
   owner.value = ''
+}
+
+const clearStorageFilter = () => {
+  storage.value = ''
 }
 
 const deletePaste = async (id?: string) => {
@@ -255,6 +262,17 @@ const formatDate = (value?: string) => {
         :label="$t('views.adminPastes.clearUserFilter')"
         @click="clearUserFilter"
       />
+      <template v-if="storage === 's3'">
+        <Tag :value="$t('views.adminPastes.storedInS3')" severity="warn" />
+        <Button
+          size="small"
+          text
+          severity="contrast"
+          icon="ti ti-x"
+          :label="$t('views.adminPastes.clearStorageFilter')"
+          @click="clearStorageFilter"
+        />
+      </template>
     </div>
 
     <ErrorContainer v-if="error" :error="error as any" />

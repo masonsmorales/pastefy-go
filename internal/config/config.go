@@ -7,7 +7,10 @@
 package config
 
 import (
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,15 +33,13 @@ func New() *Config {
 func Load(envFile string, environ []string, logf func(string)) *Config {
 	values := map[string]string{}
 	if envFile != "" {
+		// .env entries (read line by line; a bad line is logged and skipped), with the real environment on top below
 		if data, err := os.ReadFile(envFile); err == nil {
-			parsed, ok := ParseEnvFile(string(data))
-			if ok {
-				for k, v := range parsed {
-					values[k] = v
-				}
-			} else if logf != nil {
-				logf("CONFIG ERROR: " + envFile + " can't be read (a quoted value isn't closed or a line has text after its closing quote). Ignoring the file.")
+			for k, v := range ParseEnvFile(string(data), filepath.Base(envFile), logf) {
+				values[k] = v
 			}
+		} else if !errors.Is(err, fs.ErrNotExist) && logf != nil {
+			logf("CONFIG ERROR: " + filepath.Base(envFile) + " couldn't be read (" + ioErrorKind(err) + "). Its settings aren't used.")
 		}
 	}
 	for _, kv := range environ {
@@ -169,4 +170,13 @@ func (c *Config) Keys() []string {
 // ServerName is the public origin used to build absolute links (SERVER_NAME, default http://localhost).
 func (c *Config) ServerName() string {
 	return c.Get("server.name", "http://localhost")
+}
+
+// ioErrorKind names a file error without its path, for example "permission denied".
+func ioErrorKind(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
 }

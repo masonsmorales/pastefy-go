@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -120,22 +121,10 @@ func boolS(b bool) string {
 func itoa(n int) string { return strconv.Itoa(n) }
 
 func TestParseEnvFile(t *testing.T) {
-	m, ok := ParseEnvFile("A=1\n  B = x # comment\nC=\"quoted # kept\"\nD='single'\n# whole comment\nE=\nF#x=1\n\nG=\"esc \\\" q\"\r\n")
-	if !ok {
-		t.Fatal("parse failed")
-	}
-	want := map[string]string{"A": "1", "  B ": "", "C": `"quoted # kept"`, "D": "'single'", "#": "", "E": "", "F": "", "G": `"esc " q"`}
-	// The line is trimmed, so "  B = x" has the key "B "; the value is cut at the comment and its spaces dropped
-	want["B "] = "x"
-	delete(want, "  B ")
-	delete(want, "#")
-	for k, v := range want {
-		if m[k] != v {
-			t.Errorf("%q: got %q, want %q", k, m[k], v)
-		}
-	}
-	if _, ok := ParseEnvFile("A=\"open"); ok {
-		t.Error("unclosed quote accepted")
+	m := ParseEnvFile("A=1\n  B = x # comment\nC=\"quoted # kept\"\nD='single \\n'\n# whole comment\nE=\n\nG=\"esc \\\" q\"\r\n", ".env", nil)
+	want := map[string]string{"A": "1", "B": "x", "C": "quoted # kept", "D": `single \n`, "E": "", "G": `esc " q`}
+	if !reflect.DeepEqual(m, want) {
+		t.Errorf("got %q, want %q", m, want)
 	}
 }
 

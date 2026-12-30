@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -108,11 +109,11 @@ func TestLoadEdgeCases(t *testing.T) {
 	writeFile(t, bad, "DATABASE_NAME=fromfile\nBROKEN=\"open\n")
 	var logs []string
 	c := Load(bad, []string{"=novalue", "NOEQUALS", "http.server.port=1", "DATABASE_USER=u=v", "SERVER_NAME=https://ok.example"}, func(m string) { logs = append(logs, m) })
-	if len(logs) != 1 || !strings.HasPrefix(logs[0], "CONFIG ERROR: "+bad+" can't be read") {
+	if len(logs) != 1 || logs[0] != "CONFIG ERROR: bad.env line 2 (BROKEN) has an unclosed quote or text after the closing quote. Skipping it." {
 		t.Errorf("logs %v", logs)
 	}
-	if c.Has("database.name") {
-		t.Error("a broken .env file should be ignored as a whole")
+	if c.Get("database.name", "") != "fromfile" {
+		t.Error("the readable lines of a .env file with a bad line should still apply")
 	}
 	if c.Get("database.user", "") != "u=v" {
 		t.Errorf("value with '=' %q", c.Get("database.user", ""))
@@ -120,8 +121,19 @@ func TestLoadEdgeCases(t *testing.T) {
 	if c.Has("http.server.port") {
 		t.Error("an already dotted lower-case name should be ignored")
 	}
-	if len(c.Keys()) != 2 {
+	if len(c.Keys()) != 3 {
 		t.Errorf("keys %v", c.Keys())
+	}
+	// A .env path that can't be read (here a folder) is logged without its contents and skipped
+	logs = nil
+	if c := Load(dir, []string{"DATABASE_NAME=x"}, func(m string) { logs = append(logs, m) }); c.Get("database.name", "") != "x" {
+		t.Error("environment should still apply when .env can't be read")
+	}
+	if len(logs) != 1 || !strings.HasPrefix(logs[0], "CONFIG ERROR: "+filepath.Base(dir)+" couldn't be read (") || !strings.HasSuffix(logs[0], "). Its settings aren't used.") {
+		t.Errorf("unreadable .env logs %v", logs)
+	}
+	if got := ioErrorKind(errors.New("plain")); got != "plain" {
+		t.Errorf("ioErrorKind %q", got)
 	}
 	// A broken file with no logger and a missing file are both fine
 	Load(bad, nil, nil)
@@ -134,41 +146,63 @@ func TestParseEnvFileBranches(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
-		ok   bool
 		want map[string]string
+		logs []string
 	}{
-		{"quoted key", `"Q"=1`, true, map[string]string{`"Q"`: "1"}},
-		{"quoted key with comment", `"Q" # note`, true, map[string]string{`"Q"`: ""}},
-		{"quoted key without =", `"Q" x`, false, nil},
-		{"unclosed quoted key", `"Q=1`, false, nil},
-		{"key without =", "LONELY", true, map[string]string{"LONELY": ""}},
-		{"text after closing quote", `A="x" y`, false, nil},
-		{"comment right after closing quote", `A="x"# c`, true, map[string]string{"A": `"x"`}},
-		{"space and comment after closing quote", `A="x" # c`, true, map[string]string{"A": `"x"`}},
-		{"tab and comment after closing quote", "A=\"x\"\t# c", true, map[string]string{"A": `"x"`}},
-		{"quoted # kept, comment after", `A="a # b"   # c`, true, map[string]string{"A": `"a # b"`}},
-		{"trailing spaces after closing quote", `A="x"   `, true, map[string]string{"A": `"x"`}},
-		{"text then comment after closing quote", `A="x" y # c`, false, nil},
-		{"escaped backslash", `A="a\\b"`, true, map[string]string{"A": `"a\b"`}},
-		{"trailing backslash in quotes", `A="abc\`, false, nil},
-		{"spaces before quoted value", `A=   "v"`, true, map[string]string{"A": `"v"`}},
+		{"plain", "A=1", map[string]string{"A": "1"}, nil},
+		{"export prefix", "export A=1", map[string]string{"A": "1"}, nil},
+		{"spaces around =", "  A  =  v  ", map[string]string{"A": "v"}, nil},
+		{"dotted key", "pastefy.dev=true", map[string]string{"pastefy.dev": "true"}, nil},
+		{"byte order mark", "\uFEFFA=1", map[string]string{"A": "1"}, nil},
+		{"empty value", "A=", map[string]string{"A": ""}, nil},
+		{"comment line", "# A=1", map[string]string{}, nil},
+		{"unquoted comment after space", "A=x # c", map[string]string{"A": "x"}, nil},
+		{"unquoted comment after tab", "A=x\t# c", map[string]string{"A": "x"}, nil},
+		{"unquoted # without space is kept", "A=x#y", map[string]string{"A": "x#y"}, nil},
+		{"value starting with #", "A=#x", map[string]string{"A": "#x"}, nil},
+		{"double quotes removed", `A="x"`, map[string]string{"A": "x"}, nil},
+		{"single quotes literal", `A='a\n"b'`, map[string]string{"A": `a\n"b`}, nil},
+		{"escapes in double quotes", `A="a\nb\tc\"d\\e\qf"`, map[string]string{"A": "a\nb\tc\"d\\e\\qf"}, nil},
+		{"comment right after closing quote", `A="x"# c`, map[string]string{"A": "x"}, nil},
+		{"space and comment after closing quote", `A="x" # c`, map[string]string{"A": "x"}, nil},
+		{"tab and comment after closing quote", "A=\"x\"\t# c", map[string]string{"A": "x"}, nil},
+		{"quoted # kept, comment after", `A="a # b"   # c`, map[string]string{"A": "a # b"}, nil},
+		{"spaces kept inside quotes", `A="  x  "`, map[string]string{"A": "  x  "}, nil},
+		{"spaces before quoted value", `A=   "v"`, map[string]string{"A": "v"}, nil},
+		{"text after closing quote", `A="x" y`, map[string]string{},
+			[]string{"CONFIG ERROR: .env line 1 (A) has an unclosed quote or text after the closing quote. Skipping it."}},
+		{"unclosed quote", "A=\"secret", map[string]string{},
+			[]string{"CONFIG ERROR: .env line 1 (A) has an unclosed quote or text after the closing quote. Skipping it."}},
+		{"trailing backslash in quotes", `A="abc\`, map[string]string{},
+			[]string{"CONFIG ERROR: .env line 1 (A) has an unclosed quote or text after the closing quote. Skipping it."}},
+		{"no =", "LONELY", map[string]string{}, []string{"CONFIG ERROR: .env line 1 isn't KEY=value. Skipping it."}},
+		{"empty key", "=1", map[string]string{}, []string{"CONFIG ERROR: .env line 1 isn't KEY=value. Skipping it."}},
+		{"bad key", "MY-KEY=1", map[string]string{}, []string{"CONFIG ERROR: .env line 1 isn't KEY=value. Skipping it."}},
+		{"quoted key", `"Q"=1`, map[string]string{}, []string{"CONFIG ERROR: .env line 1 isn't KEY=value. Skipping it."}},
+		{"bad line skipped, others kept", "A=1\n\nB=\"open\nC=3", map[string]string{"A": "1", "C": "3"},
+			[]string{"CONFIG ERROR: .env line 3 (B) has an unclosed quote or text after the closing quote. Skipping it."}},
+		{"CRLF line endings", "A=1\r\nB=\"2\"\r\n", map[string]string{"A": "1", "B": "2"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := ParseEnvFile(tt.src)
-			if ok != tt.ok {
-				t.Fatalf("ok = %v, want %v (%v)", ok, tt.ok, got)
-			}
-			if tt.ok && !reflect.DeepEqual(got, tt.want) {
+			var logs []string
+			got := ParseEnvFile(tt.src, ".env", func(m string) { logs = append(logs, m) })
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
+			}
+			if !reflect.DeepEqual(logs, tt.logs) {
+				t.Errorf("logs %q, want %q", logs, tt.logs)
+			}
+			for _, l := range logs {
+				if strings.Contains(l, "secret") || strings.Contains(l, "open") {
+					t.Errorf("a value leaked into the log: %q", l)
+				}
 			}
 		})
 	}
-	if _, ok := parseQuotes(""); ok {
-		t.Error("parseQuotes of empty string")
-	}
-	if _, ok := parseQuotes("x"); ok {
-		t.Error("parseQuotes without a quote")
+	// No logger is fine
+	if got := ParseEnvFile("BAD", ".env", nil); len(got) != 0 {
+		t.Errorf("got %v", got)
 	}
 }
 

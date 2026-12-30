@@ -1037,6 +1037,8 @@
       "clearUserFilter": "Clear User Filter",
       "signedInUsersOnly": "Signed-in users only",
       "clearOwnerFilter": "Clear Owner Filter",
+      "storedInS3": "Stored in S3",
+      "clearStorageFilter": "Clear Storage Filter",
       "changeVisibility": "Change visibility",
       "visibilityChanged": "Visibility changed to {{visibility}}",
       "visibilityChangeFailed": "The visibility couldn't be changed",
@@ -1051,6 +1053,16 @@
         "newestFirst": "Newest first",
         "oldestFirst": "Oldest first"
       }
+    },
+    "adminFolders": {
+      "searchByName": "Search folders by name",
+      "noFolders": "No folders match."
+    },
+    "adminTags": {
+      "searchByName": "Search tags",
+      "noTags": "No tags match.",
+      "pasteCount_one": "{{count}} paste",
+      "pasteCount_other": "{{count}} pastes"
     },
     "adminUsers": {
       "searchByUsernameEmailOrProvider": "Search by username, email, or provider",
@@ -1135,6 +1147,7 @@
       }
     },
     "userHome": {
+      "toolsAndApi": "Tools and API",
       "descriptions": {
         "openTheEditorAndStartaNewPasteRightAway": "Open the editor and start a new paste right away.",
         "findSnippetsTitlesAndContentAcrossYourSavedWork": "Find snippets, titles, and content across your saved work.",

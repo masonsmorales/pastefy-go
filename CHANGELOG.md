@@ -23,8 +23,6 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - The `syncelastic`, `syncminio` and `movesmallfilestodb` commands use the thread count given with `-t`, and stop with a message when their service isn't configured. `syncminio` skips uploaded files.
 
 ### Fixed
-- A comment after a quoted value in `.env` with a space before it, such as `PASTEFY_ANONYMOUS_TAG_EDITING="true" # note`, made Pastefy ignore the whole `.env` file (logged as a CONFIG ERROR). Such lines are now read and the comment ignored. Spaces before a comment after an unquoted value, as in `DATABASE_NAME=pastefy # note`, are no longer kept as part of the value. Both came from upstream.
-- A paste someone had starred was still shown to them, content included, in their starred list and the main paste list after its owner made it private. Opening it directly was already refused. This came from upstream.
 - Stars and views counted at the same moment could lose counts and add a second engagement row for a paste, so trending scores came out too low. They are now counted one at a time.
 - Two password reset requests at once (a double click on "Send code") could leave two codes, so the code in one of the two emails was refused. Each new request now replaces the earlier code before another can start.
 - A tag's paste count was recounted with the tag's full name instead of its stored 30-character name. No current caller passes a longer name, so counts weren't affected.
@@ -58,7 +56,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - Error responses for client mistakes (`HTTPException`) now include a `message` field, and these 4xx errors no longer print stack traces to the log.
 - The Docker build runs the frontend and Maven stages on the build machine's platform, so cross-platform builds (for example `--platform linux/amd64` on Apple Silicon) don't run npm and Maven under emulation.
 - Admins see **Explore** on their signed-in home page next to **Admin**. Before, the Admin card replaced Explore for admins.
-- On the admin home, the **Created Pastes** and **Logged in Pastes** counts open the matching list on the admin **Pastes** page.
+- Every count on the admin home is now a link to its list: **Created Pastes** and **Indexed Pastes** open the admin **Pastes** page, **Logged in Pastes** opens it filtered to signed-in users' pastes, **S3 Pastes** opens it filtered to pastes stored in S3, **Folders** opens the new admin **Folders** page, **Users** opens **Users**, and **Tags** opens the new admin **Tags** page.
 - An empty value for a setting with a fixed form (true/false, number, size, choice or URL) now counts as unset, so the default applies. Free-text settings such as names, paths and passwords still use an empty value as given.
 
 ### Added
@@ -78,6 +76,9 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - Admins see a delete icon on every paste card (Explore, tags, search, profiles, folders, stars and the admin list), including anonymous public pastes.
 - Admins can change any paste's visibility from the admin **Pastes** page. A paste with no owner can't be made Private, because nobody could open it; `PUT /api/v2/paste/{id}` refuses that with a 400.
 - The admin **Pastes** page can list only pastes by signed-in users (`?owner=users`).
+- The admin **Folders** page lists every user's folders with their owner, searchable by name, and links to each folder and to its owner's pastes. The admin **Tags** page lists every tag with its paste count, searchable, and links to each tag.
+- The admin **Pastes** page can list only pastes stored in S3 (`?storage=s3`), shown as a **Stored in S3** filter you can clear. Pastes' `storageType` can now be used in API list filters.
+- The signed-in home page has a **Tools and API** section with the same **Preview**, **Convert** and **Utilities** tiles and **Open tools** link as the signed-out home, plus an **API docs** link. It's there for every signed-in user, not only admins.
 - **New folder** in the editor's folder picker creates a folder and files the paste in it, without leaving the editor.
 - Any signed-in user can add, change or remove tags on public pastes, and owners on their own pastes of any visibility. This uses the new `PUT /api/v2/paste/{id}/tags`, and the paste page has a tag editor.
 - `PASTEFY_ANONYMOUS_TAG_EDITING=true` lets signed-out visitors add, change or remove tags on public pastes too. It's off by default. `GET /api/v2/app/info` reports it as `anonymous_tag_editing`.
@@ -102,6 +103,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 
 ### Fixed
 - A quoted value in `.env`, such as `PASTEFY_ANONYMOUS_TAG_EDITING="true"`, was read with its quotes, so a true/false or number setting written that way didn't take effect. Spaces and one pair of surrounding quotes are now removed before such settings are read.
+- A `.env` line with a comment after the value, such as `PASTEFY_ANONYMOUS_TAG_EDITING="true" # let visitors tag`, made the whole file unreadable (the Java server stopped with a `NullPointerException`). `.env` is now read line by line with the usual rules: a `#` after a space starts a comment on an unquoted value, anything after a closing quote must be a comment, `export ` in front is allowed, and double quotes take `\"`, `\\`, `\n` and `\t`. A line that can't be read is logged as `CONFIG ERROR: .env line N ...` with its line number (never its value) and skipped, and the rest of the file still applies.
 - Explore and other pages could fail with a 500 `ConcurrentModificationException` when several lists loaded at once soon after the server started. The JSON mapper's type cache is now filled on one thread at startup.
 - Browsers that had used an earlier Pastefy kept Unlisted as the default visibility for new pastes, because that old default was saved in the browser. It's changed to Public once; a choice made afterwards is kept.
 - Paste, comment and folder times were off by the difference between the server's and the browser's time zones (for example 8 hours for a UTC server and a Pacific browser), because the API sent local times with no zone. An expiry picked in the editor was off by the same amount on a server not running in UTC.
@@ -109,6 +111,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 ### Security
 - Google and Microsoft logins are protected against login CSRF and code interception. Each login uses a single-use `state` bound to the browser by an HttpOnly, SameSite=Lax cookie, plus PKCE S256 and a nonce. ID tokens are checked for RS256 signature (against the provider's JWKS), issuer, audience, `azp`, expiry and nonce.
 - Accounts are matched on the provider's stable subject ID, never on email address.
+- Someone who had starred a paste could still read its full content in their starred list, their paste list and search after its owner made it Private. A star now only lists someone else's paste while it isn't Private; the owner and admins still see it.
 - Password reset codes are stored only as SHA-256 hashes. They expire after 15 minutes and stop working after 5 wrong guesses. Reset requests don't reveal whether an email address has an account.
 - Password hashes are never included in API responses.
 - No secret (OAuth client secret, SMTP password or admin password) is written to the log. The generated admin password goes only to an owner-only file.
