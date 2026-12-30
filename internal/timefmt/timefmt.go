@@ -59,9 +59,17 @@ func Parse(value string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// javaRejectedZones are names the tz database offers that Java's zone list leaves out (the short ids EST, MST and
+// HST, ROC, the zero-offset aliases GMT+0 and GMT-0, and the database's helper files), so a zone accepted here is
+// one the Java server and browsers know too.
+var javaRejectedZones = map[string]bool{
+	"EST": true, "MST": true, "HST": true, "ROC": true, "GMT+0": true, "GMT-0": true,
+	"Factory": true, "localtime": true, "posixrules": true,
+}
+
 // IsValidZone reports whether zone is an IANA time zone name such as America/Los_Angeles.
 func IsValidZone(zone string) bool {
-	if zone == "" || len(zone) > 64 || zone == "Local" || strings.HasPrefix(zone, "/") || strings.Contains(zone, "..") {
+	if javaRejectedZones[zone] || zone == "" || len(zone) > 64 || zone == "Local" || strings.HasPrefix(zone, "/") || strings.Contains(zone, "..") {
 		return false
 	}
 	_, err := time.LoadLocation(zone)

@@ -84,6 +84,29 @@ type Paste struct {
 	Starred    *bool       `json:"starred,omitempty"`
 	AIInfo     *AIInfo     `json:"ai_info,omitempty"`
 	File       *FileInfo   `json:"file,omitempty"`
+
+	// FromIndex marks a paste read from Elasticsearch, whose responses have no tags (as in the Java server).
+	FromIndex bool `json:"-"`
+}
+
+// MarshalJSON writes "tags" (as [] when empty) for every existing paste read from the database, as the Java
+// server did.
+func (r Paste) MarshalJSON() ([]byte, error) {
+	type plain Paste
+	out := struct {
+		plain
+		Tags *[]string `json:"tags,omitempty"`
+	}{plain: plain(r)}
+	if r.Exists && !r.FromIndex {
+		tags := r.Tags
+		if tags == nil {
+			tags = []string{}
+		}
+		out.Tags = &tags
+	} else if len(r.Tags) > 0 {
+		out.Tags = &r.Tags
+	}
+	return json.Marshal(out)
 }
 
 // NewPaste builds the response for a paste. currentUser and fetchStar add "starred"; fetchUser adds the owner.
@@ -167,6 +190,23 @@ type Folder struct {
 	Children []*Folder `json:"children,omitempty"`
 	Pastes   []*Paste  `json:"pastes,omitempty"`
 	Created  *string   `json:"created,omitempty"`
+}
+
+// MarshalJSON writes "children" and "pastes" (as [] when empty) whenever they were fetched, as the Java server did.
+func (r Folder) MarshalJSON() ([]byte, error) {
+	type plain Folder
+	out := struct {
+		plain
+		Children *[]*Folder `json:"children,omitempty"`
+		Pastes   *[]*Paste  `json:"pastes,omitempty"`
+	}{plain: plain(r)}
+	if r.Children != nil {
+		out.Children = &r.Children
+	}
+	if r.Pastes != nil {
+		out.Pastes = &r.Pastes
+	}
+	return json.Marshal(out)
 }
 
 // NewFolder builds a folder response. With fetchChildren, children (and with fetchSubChildren their children) are

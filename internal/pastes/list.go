@@ -15,7 +15,7 @@ import (
 // ListParams are the list parameters of a paste list.
 type ListParams struct {
 	store.ListParams
-	FilterTags     []string // filter_tags=a,b: pastes that have every one of these tags
+	FilterTags     []string // filter_tags=a,b: pastes that have any of these tags
 	ShortenContent bool     // shorten_content=true
 }
 
@@ -84,8 +84,14 @@ func List(a *app.App, c *httpx.Ctx, p *ListParams, guarded bool) ([]*resp.Paste,
 		}
 		return "EXISTS (SELECT 1 FROM `pastefy_paste_stars` s WHERE s.`paste` = `pastefy_pastes`.`key` AND s.`user_id` = ?)", []any{value}, true
 	}
-	for _, tag := range p.FilterTags {
-		q.Where("EXISTS (SELECT 1 FROM `pastefy_paste_tags` t WHERE t.`paste` = `pastefy_pastes`.`key` AND t.`tag` = ?)", tag)
+	if len(p.FilterTags) > 0 {
+		// Pastes with any of the tags, as the Elasticsearch path does (the Java server's database path ignored
+		// filter_tags, so tag pages listed every public paste)
+		args := make([]any, len(p.FilterTags))
+		for i, t := range p.FilterTags {
+			args[i] = t
+		}
+		q.Where("EXISTS (SELECT 1 FROM `pastefy_paste_tags` t WHERE t.`paste` = `pastefy_pastes`.`key` AND t.`tag` IN ("+store.Placeholders(len(args))+"))", args...)
 	}
 	if err := q.ApplyFilters(p.Filters); err != nil {
 		return nil, filterError(err)

@@ -92,7 +92,9 @@ func (a *App) SetupWeb(site fs.FS, plugins []Plugin) {
 		html = strings.ReplaceAll(html, "<!--CUSTOM_BODY-->", a.Cfg.Get("pastefy.custombody", ""))
 		a.HomeHTML = html
 	} else {
-		log.Printf("The web app isn't built into this binary (web/dist/index.html is missing); only the API is served")
+		a.BeforeServe(func() {
+			log.Printf("The web app isn't built into this binary (web/dist/index.html is missing); only the API is served")
+		})
 	}
 
 	r := a.Router

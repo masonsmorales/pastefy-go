@@ -281,6 +281,7 @@ func (c *Client) Search(body map[string]any) ([]*Doc, error) {
 // flag, since those aren't read from the database here.
 func DocResponse(a *app.App, d *Doc) *resp.Paste {
 	r := &resp.Paste{
+		FromIndex:  true,
 		Exists:     true,
 		Title:      d.Title,
 		Content:    d.Content,

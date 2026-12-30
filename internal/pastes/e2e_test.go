@@ -803,7 +803,7 @@ func TestE2EAIAndAnalytics(t *testing.T) {
 	expect(t, "AI tags: the asked-for tag plus five more, title from the suggestion", sp(p["tags"], p["title"]), "[go java a b c d] main.go")
 	enc := ts.create("", map[string]any{"title": "", "content": "x", "encrypted": true, "ai": true})
 	time.Sleep(100 * time.Millisecond)
-	expect(t, "no AI for encrypted pastes", pasteOf(t, ts.do("GET", "/api/v2/paste/"+enc, "", nil))["tags"], nil)
+	expect(t, "no AI for encrypted pastes", sp(pasteOf(t, ts.do("GET", "/api/v2/paste/"+enc, "", nil))["tags"]), "[]")
 
 	expect(t, "AI analysis queued", ts.do("POST", "/api/v2/paste/"+pid+"/ai-analysis", admin, nil).status, 200)
 	expect(t, "queued paste", ai.analyzed, []string{pid})

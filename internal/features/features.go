@@ -14,9 +14,9 @@ import (
 // read what they set up (AI, analytics, search, caches).
 func Register(a *app.App) {
 	integrations.Register(a)
+	// This order also gives the start-up log lines the Java server's order (uploads, OAuth providers, local login)
+	pastes.Register(a)
+	oauth.Register(a)
 	auth.Register(a)
 	api.Register(a)
-	pastes.Register(a)
-	// Sign-in routes come after the API controllers, as in the Java server
-	oauth.Register(a)
 }

@@ -49,18 +49,8 @@ func (h *handlers) updateSettings(c *httpx.Ctx) (any, error) {
 	return resp.NewUser(h.a, u), nil
 }
 
-// javaRejectedZones are names the tz database files offer that the Java server didn't accept (Java's list of zone
-// ids leaves out the short ids EST, MST and HST, ROC, the zero-offset aliases GMT+0 and GMT-0, and the database's
-// own helper files), so a time zone saved here is always one the Java server and browsers know.
-var javaRejectedZones = map[string]bool{
-	"EST": true, "MST": true, "HST": true, "ROC": true, "GMT+0": true, "GMT-0": true,
-	"Factory": true, "localtime": true, "posixrules": true,
-}
-
-// validZone is timefmt.IsValidZone without the names the Java server refused.
-func validZone(zone string) bool {
-	return !javaRejectedZones[zone] && timefmt.IsValidZone(zone)
-}
+// validZone checks a time zone name (the rule lives in timefmt so the log zone uses it too).
+func validZone(zone string) bool { return timefmt.IsValidZone(zone) }
 
 // pageParam reads the 1-based page query parameter of the older lists (10 rows a page) as a 0-based page.
 // The Java server failed with a 500 on a value that isn't a number and with an SQL error on page 0 or less; here

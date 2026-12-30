@@ -33,21 +33,21 @@ func run(args []string) int {
 	if len(args) > 0 && args[0] != "admin" && !strings.HasPrefix(args[0], "-") {
 		logging.Install()
 	}
-	if len(args) > 0 {
-		switch args[0] {
-		case "-h", "--help":
-			registerCommands()
-			app.Usage(os.Stdout)
-			return 0
-		case "-V", "--version":
-			fmt.Println("Pastefy " + Version)
-			return 0
-		}
+	help := len(args) > 0 && (args[0] == "-h" || args[0] == "--help")
+	if len(args) > 0 && (args[0] == "-V" || args[0] == "--version") {
+		fmt.Println("Pastefy " + Version)
+		return 0
 	}
 
 	cfg := config.Load(".env", os.Environ(), func(msg string) { log.Println(msg) })
 	a, err := app.New(cfg)
 	if err != nil {
+		if help {
+			// Without a database only the built-in commands can be listed
+			registerCommands()
+			app.Usage(os.Stdout)
+			return 0
+		}
 		log.Printf("Can't start: %v (set DATABASE_DRIVER to mysql or sqlite)", err)
 		return 1
 	}
@@ -62,7 +62,7 @@ func run(args []string) int {
 	a.SetupWeb(web.FS(), app.LoadPlugins("plugins"))
 	registerCommands()
 
-	if len(args) == 0 {
+	if len(args) == 0 || help {
 		app.Usage(os.Stdout)
 		return 0
 	}
