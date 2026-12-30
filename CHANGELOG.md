@@ -23,6 +23,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - The `syncelastic`, `syncminio` and `movesmallfilestodb` commands use the thread count given with `-t`, and stop with a message when their service isn't configured. `syncminio` skips uploaded files.
 
 ### Fixed
+- A comment after a quoted value in `.env` with a space before it, such as `PASTEFY_ANONYMOUS_TAG_EDITING="true" # note`, made Pastefy ignore the whole `.env` file (logged as a CONFIG ERROR). Such lines are now read and the comment ignored. Spaces before a comment after an unquoted value, as in `DATABASE_NAME=pastefy # note`, are no longer kept as part of the value. Both came from upstream.
 - A paste someone had starred was still shown to them, content included, in their starred list and the main paste list after its owner made it private. Opening it directly was already refused. This came from upstream.
 - Stars and views counted at the same moment could lose counts and add a second engagement row for a paste, so trending scores came out too low. They are now counted one at a time.
 - Two password reset requests at once (a double click on "Send code") could leave two codes, so the code in one of the two emails was refused. Each new request now replaces the earlier code before another can start.

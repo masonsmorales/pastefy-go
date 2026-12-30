@@ -5,8 +5,9 @@ import "strings"
 // ParseEnvFile reads a .env file with the same rules as the Java server's reader:
 //
 //   - blank lines are skipped and each line is trimmed
-//   - KEY=value; text after "#" in an unquoted value is a comment
-//   - a value in double quotes keeps "#" and spaces; \" and \\ are unescaped
+//   - KEY=value; text after "#" in an unquoted value is a comment, and spaces before it are dropped
+//   - a value in double quotes keeps "#" and spaces; \" and \\ are unescaped; a "#" comment may follow the closing
+//     quote, with or without spaces between (the Java reader refused a space there and ignored the whole file)
 //   - a key containing "#" before "=" makes the part before "#" an empty variable
 //   - single quotes are kept as part of the value (Validate removes them for validated settings)
 //
@@ -58,7 +59,7 @@ func ParseEnvFile(source string) (map[string]string, bool) {
 			if !ok {
 				return nil, false
 			}
-			rest := line[len(q):]
+			rest := strings.TrimSpace(line[len(q):])
 			if rest != "" && !strings.HasPrefix(rest, "#") {
 				return nil, false
 			}
@@ -66,7 +67,9 @@ func ParseEnvFile(source string) (map[string]string, bool) {
 			continue
 		}
 		value, _, _ := strings.Cut(line, "#")
-		result[key] = value
+		// Spaces before the comment aren't part of the value (the Java reader kept them, so DATABASE_NAME=x # note
+		// gave "x ")
+		result[key] = strings.TrimSpace(value)
 	}
 	return result, true
 }

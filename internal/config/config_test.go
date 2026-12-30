@@ -125,8 +125,8 @@ func TestParseEnvFile(t *testing.T) {
 		t.Fatal("parse failed")
 	}
 	want := map[string]string{"A": "1", "  B ": "", "C": `"quoted # kept"`, "D": "'single'", "#": "", "E": "", "F": "", "G": `"esc " q"`}
-	// The Java reader trims the line, so "  B = x" has the key "B " and the value " x " trimmed, then cut at the comment
-	want["B "] = "x "
+	// The line is trimmed, so "  B = x" has the key "B "; the value is cut at the comment and its spaces dropped
+	want["B "] = "x"
 	delete(want, "  B ")
 	delete(want, "#")
 	for k, v := range want {
@@ -164,6 +164,23 @@ func TestLoadEnvironmentWinsOverFile(t *testing.T) {
 	}
 	if c.Bool("pastefy.publicpastes", true) {
 		t.Error("quoted false in .env should read as false")
+	}
+}
+
+func TestLoadQuotedValueWithComment(t *testing.T) {
+	dir := t.TempDir()
+	f := dir + "/.env"
+	writeFile(t, f, "PASTEFY_ANONYMOUS_TAG_EDITING=\"true\" # let signed-out visitors edit tags\nDATABASE_NAME=pastefy # the database\n")
+	var log strings.Builder
+	c := Load(f, nil, func(line string) { log.WriteString(line + "\n") })
+	if !c.Bool("pastefy.tags.anonymousediting", false) {
+		t.Errorf("quoted true followed by a comment should read as true; log:\n%s", log.String())
+	}
+	if got := c.Get("database.name", ""); got != "pastefy" {
+		t.Errorf("database.name = %q, the rest of the file must still be read", got)
+	}
+	if strings.Contains(log.String(), "CONFIG ERROR") {
+		t.Errorf("unexpected CONFIG ERROR:\n%s", log.String())
 	}
 }
 
