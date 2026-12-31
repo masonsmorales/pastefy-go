@@ -11,6 +11,9 @@ import LoadingContainer from '@/components/LoadingContainer.vue'
 import { useConfirm } from 'primevue/useconfirm'
 import router from '@/router'
 import { useTranslation } from 'i18next-vue'
+import { useToast } from 'primevue/usetoast'
+import { useCurrentUserStore } from '@/stores/current-user.ts'
+import { computed } from 'vue'
 
 useTitle(`Folder | Pastefy`)
 
@@ -36,13 +39,61 @@ const {
 
 const confirm = useConfirm()
 const { t } = useTranslation()
-const deleteFolder = () => {
+const currentUser = useCurrentUserStore()
+const toast = useToast()
+
+type DeleteSummary = { deleted_pastes: number; kept_pastes: number; subfolders: number }
+
+// Says what deleting will do: the owner's pastes in the folder (and its subfolders) are deleted,
+// pastes by other people that an admin filed here are taken out and kept
+const deleteMessage = (summary?: DeleteSummary) => {
+  const name = folder.value?.name || ''
+  // Without the counts, still warn that the owner's pastes go with the folder
+  if (!summary)
+    return `${t('folder.deleteConfirmNamed', { name })} ${t('folder.deleteCountsUnknown')}`
+  const mine = folder.value?.user_id && folder.value.user_id === currentUser.user?.id
+  const parts = [t('folder.deleteConfirmNamed', { name })]
+  if (summary.subfolders) parts.push(t('folder.deleteSubfolders', { count: summary.subfolders }))
+  if (summary.deleted_pastes)
+    parts.push(
+      t(mine ? 'folder.deleteOwnPastes' : 'folder.deleteOwnerPastes', {
+        count: summary.deleted_pastes,
+      }),
+    )
+  if (summary.kept_pastes) parts.push(t('folder.deleteKeptPastes', { count: summary.kept_pastes }))
+  if (!summary.deleted_pastes && !summary.kept_pastes) parts.push(t('folder.deleteEmpty'))
+  return parts.join(' ')
+}
+
+// Only the folder's owner and admins can delete it, so only they see the button
+const canDelete = computed(
+  () =>
+    !!currentUser.user &&
+    (currentUser.user.type === 'ADMIN' || folder.value?.user_id === currentUser.user.id),
+)
+
+const deleteFolder = async () => {
+  let summary: DeleteSummary | undefined
+  try {
+    summary = (await client.get(`/api/v2/folder/${folder.value?.id}/delete-summary`)).data
+  } catch {
+    summary = undefined
+  }
   confirm.require({
-    message: t('folder.deleteConfirm'),
+    message: deleteMessage(summary),
     header: t('folder.deleteTitle'),
+    acceptLabel: t('common.delete'),
+    acceptProps: { severity: 'danger' },
+    rejectLabel: t('common.cancel'),
+    rejectProps: { severity: 'contrast', text: true },
     accept: async () => {
-      await client.delete(`/api/v2/folder/${folder.value?.id}`)
-      router.push({ name: 'home-page' })
+      try {
+        const result = (await client.delete(`/api/v2/folder/${folder.value?.id}`)).data
+        if (!result?.success) throw new Error()
+        router.push({ name: 'home-page' })
+      } catch {
+        toast.add({ severity: 'error', summary: t('folder.deleteFailed'), life: 5000 })
+      }
     },
   })
 }
@@ -58,7 +109,14 @@ const deleteFolder = () => {
           {{ folder.name }}
         </h1>
 
-        <Button icon="ti ti-trash text-lg" text severity="contrast" @click="deleteFolder" />
+        <Button
+          v-if="canDelete"
+          icon="ti ti-trash text-lg"
+          text
+          severity="contrast"
+          :aria-label="$t('common.delete')"
+          @click="deleteFolder"
+        />
       </div>
       <div class="mb-14">
         <h2 class="mb-4 text-xl font-bold">{{ $t('paste.folders') }}</h2>

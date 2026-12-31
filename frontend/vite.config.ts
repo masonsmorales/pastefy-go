@@ -16,7 +16,7 @@ console.log(
 export default defineConfig({
   plugins: [vue(), vueDevTools(), tailwindcss()],
   build: {
-    outDir: '../backend/src/main/resources/static',
+    outDir: '../web/dist/app',
     emptyOutDir: true,
     minify: true,
   },

@@ -74,7 +74,6 @@ Optional environment variables to control access:
 ```properties
 PASTEFY_LOGIN_REQUIRED=false          # Require login for all actions
 PASTEFY_LOGIN_REQUIRED_CREATE=false   # Require login to create pastes
-PASTEFY_LOGIN_REQUIRED_READ=false     # Require login to view pastes / raw mode
 ```
 
 * Set `true` to enforce login where needed.

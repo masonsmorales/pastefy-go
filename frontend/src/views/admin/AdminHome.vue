@@ -74,27 +74,37 @@ const {
           v-if="'indexed_pastes' in stats"
           :top="stats.indexed_pastes"
           description="Indexed Pastes"
+          :to="{ name: 'admin-pastes', query: { sort: 'createdAt', page: '1' } }"
         />
-        <StatsCard v-if="'s3pastes' in stats" :top="stats.s3pastes" description="S3 Pastes" />
+        <StatsCard
+          v-if="'s3pastes' in stats"
+          :top="stats.s3pastes"
+          description="S3 Pastes"
+          :to="{ name: 'admin-pastes', query: { storage: 's3', sort: 'createdAt', page: '1' } }"
+        />
       </div>
     </div>
 
     <div class="mb-9">
       <h2 class="mb-3 text-2xl font-bold">{{ $t('paste.folders') }}</h2>
       <div class="grid w-full grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-        <StatsCard :top="stats.folder_count" description="folders" />
+        <StatsCard
+          :top="stats.folder_count"
+          description="folders"
+          :to="{ name: 'admin-folders' }"
+        />
       </div>
     </div>
     <div class="mb-9">
       <h2 class="mb-3 text-2xl font-bold">{{ $t('common.users') }}</h2>
       <div class="grid w-full grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-        <StatsCard :top="stats.user_count" description="Users" />
+        <StatsCard :top="stats.user_count" description="Users" :to="{ name: 'admin-users' }" />
       </div>
     </div>
     <div class="mb-9">
       <h2 class="mb-3 text-2xl font-bold">{{ $t('common.tags') }}</h2>
       <div class="grid w-full grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-        <StatsCard :top="stats.tag_count" description="Tags" />
+        <StatsCard :top="stats.tag_count" description="Tags" :to="{ name: 'admin-tags' }" />
       </div>
     </div>
   </div>

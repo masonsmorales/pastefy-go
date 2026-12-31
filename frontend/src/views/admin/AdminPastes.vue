@@ -16,6 +16,7 @@ import LoadingContainer from '@/components/LoadingContainer.vue'
 import ErrorContainer from '@/components/ErrorContainer.vue'
 import Pagination from '@/components/Pagination.vue'
 import PasteCard from '@/components/lists/PasteCard.vue'
+import MoveToFolderModal from '@/components/modals/MoveToFolderModal.vue'
 
 useTitle('Pastes - Admin | pastefy')
 
@@ -29,6 +30,8 @@ const userId = useRouteQuery('userId', '')
 const userName = useRouteQuery('userName', '')
 // 'users' lists only pastes made by signed-in users (the admin home's "Logged in Pastes" count)
 const owner = useRouteQuery<'users' | ''>('owner', '')
+// 's3' lists only pastes stored in MinIO/S3 (the admin home's "S3 Pastes" count)
+const storage = useRouteQuery<'s3' | ''>('storage', '')
 
 const visibilityOptions: Array<{ label: string; value: PasteVisibility | '' }> = [
   {
@@ -82,6 +85,7 @@ const listFilters = () => {
   if (visibility.value) conditions.push({ visibility: visibility.value })
   if (userId.value) conditions.push({ userId: userId.value })
   else if (owner.value === 'users') conditions.push({ userId: { $notNull: true } })
+  if (storage.value === 's3') conditions.push({ storageType: 'S3' })
   if (!conditions.length) return {}
   return { filters: JSON.stringify({ $and: conditions }) }
 }
@@ -120,7 +124,7 @@ const reloadFirstPage = () => {
 const debouncedReloadFirstPage = useDebounceFn(reloadFirstPage, 250)
 
 watch(page, () => load())
-watch([pageLimit, visibility, sort, userId, owner], () => reloadFirstPage())
+watch([pageLimit, visibility, sort, userId, owner, storage], () => reloadFirstPage())
 watch(search, () => debouncedReloadFirstPage())
 
 const clearUserFilter = () => {
@@ -130,6 +134,10 @@ const clearUserFilter = () => {
 
 const clearOwnerFilter = () => {
   owner.value = ''
+}
+
+const clearStorageFilter = () => {
+  storage.value = ''
 }
 
 const deletePaste = async (id?: string) => {
@@ -188,6 +196,36 @@ const changeVisibility = async (paste: Paste, value: PasteVisibility) => {
   }
   savingVisibilityFor.value = undefined
 }
+
+// Admins can file any paste in any user's folder; the row shows the folder it's in
+const folderNames = ref<Record<string, string>>({})
+const loadFolderNames = async (list?: Paste[]) => {
+  const ids = [...new Set((list || []).map((p) => p.folder).filter((id): id is string => !!id))]
+  await Promise.all(
+    ids
+      .filter((id) => !(id in folderNames.value))
+      .map(async (id) => {
+        try {
+          const folder = (
+            await client.get(`/api/v2/folder/${id}`, { params: { hide_children: 'true' } })
+          ).data
+          folderNames.value[id] = folder.name
+        } catch {
+          folderNames.value[id] = id
+        }
+      }),
+  )
+}
+watch(pastes, (list) => loadFolderNames(list))
+
+const moveTarget = ref<Paste>()
+const moveVisible = ref(false)
+const openMove = (paste: Paste) => {
+  moveTarget.value = paste
+  moveVisible.value = true
+}
+// Reload so the row shows its new folder
+const onMoved = () => load()
 
 const formatDate = (value?: string) => {
   if (!value) return t('common.unknownDate')
@@ -255,6 +293,17 @@ const formatDate = (value?: string) => {
         :label="$t('views.adminPastes.clearUserFilter')"
         @click="clearUserFilter"
       />
+      <template v-if="storage === 's3'">
+        <Tag :value="$t('views.adminPastes.storedInS3')" severity="warn" />
+        <Button
+          size="small"
+          text
+          severity="contrast"
+          icon="ti ti-x"
+          :label="$t('views.adminPastes.clearStorageFilter')"
+          @click="clearStorageFilter"
+        />
+      </template>
     </div>
 
     <ErrorContainer v-if="error" :error="error as any" />
@@ -288,6 +337,14 @@ const formatDate = (value?: string) => {
               </span>
               <span v-else-if="paste.user_id">User ID: {{ paste.user_id }}</span>
               <span v-if="paste.tags?.length">#{{ paste.tags.join(' #') }}</span>
+              <router-link
+                v-if="paste.folder"
+                :to="{ name: 'folder', params: { folder: paste.folder } }"
+                class="inline-flex items-center gap-1 hover:underline"
+              >
+                <i class="ti ti-folder" />
+                {{ $t('views.adminPastes.inFolder', { folder: folderNames[paste.folder] || '…' }) }}
+              </router-link>
             </div>
           </div>
 
@@ -304,6 +361,14 @@ const formatDate = (value?: string) => {
               :aria-label="$t('views.adminPastes.changeVisibility')"
               v-tooltip.top="{ value: $t('views.adminPastes.changeVisibility'), showDelay: 500 }"
               @update:model-value="(value) => changeVisibility(paste, value)"
+            />
+            <Button
+              size="small"
+              outlined
+              severity="contrast"
+              :label="$t('views.adminPastes.moveToFolder')"
+              icon="ti ti-folder-share"
+              @click="openMove(paste)"
             />
             <Button
               as="router-link"
@@ -353,12 +418,8 @@ const formatDate = (value?: string) => {
         </div>
       </div>
 
-      <Pagination
-        v-model:page="page"
-        :has-next="hasNext"
-        :loading="isLoading"
-        @update:page="load"
-      />
+      <Pagination v-model:page="page" :has-next="hasNext" :loading="isLoading" />
     </div>
+    <MoveToFolderModal v-model:visible="moveVisible" :paste="moveTarget" @moved="onMoved" />
   </div>
 </template>

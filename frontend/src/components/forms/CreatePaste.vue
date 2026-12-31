@@ -64,6 +64,15 @@ import { useAppStore } from '@/stores/app.ts'
 const currentPaste = useCurrentPasteStore()
 const currentUserStore = useCurrentUserStore()
 
+// Only the owner can open a Private paste, so signed out it falls back to Unlisted (anyone with the link)
+watch(
+  () => [currentUserStore.user, currentUserStore.userLoading, currentPaste.visibility] as const,
+  ([user, loading, visibility]) => {
+    if (!user && !loading && visibility === 'PRIVATE') currentPaste.visibility = 'UNLISTED'
+  },
+  { immediate: true },
+)
+
 const config = useConfig()
 const appStore = useAppStore()
 
@@ -209,15 +218,34 @@ const { execute: submitPaste, isLoading: isPasting } = useAsyncState(
       return
     }
 
+    uploadError.value = undefined
+    // Shows why a save was refused (for example a signed-out Private paste or one over the size limit)
+    const showSaveError = (e: unknown) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      uploadError.value =
+        (e as any)?.response?.data?.message || t('components.createPaste.saveFailed')
+    }
+
     if (currentPaste.currentId) {
-      await client.put(`/api/v2/paste/${currentPaste.currentId}`, currentPaste.toPaste())
+      try {
+        await client.put(`/api/v2/paste/${currentPaste.currentId}`, currentPaste.toPaste())
+      } catch (e) {
+        showSaveError(e)
+        return
+      }
       currentPaste.clear()
       router.go(0)
       return
     }
 
     const passwordBefore = currentPaste.password
-    const paste = (await client.post('/api/v2/paste', currentPaste.toPaste())).data.paste as Paste
+    let paste: Paste
+    try {
+      paste = (await client.post('/api/v2/paste', currentPaste.toPaste())).data.paste as Paste
+    } catch (e) {
+      showSaveError(e)
+      return
+    }
 
     router.push({
       name: 'paste',

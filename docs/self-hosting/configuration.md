@@ -76,7 +76,6 @@ And you can configure multiple providers at the same time if wanted.
 |---------------------------------|------------------------------------------|---------|
 | `PASTEFY_LOGIN_REQUIRED`        | Require login for all actions            | `false` |
 | `PASTEFY_LOGIN_REQUIRED_CREATE` | Require login to create pastes           | `false` |
-| `PASTEFY_LOGIN_REQUIRED_READ`   | Require login to read pastes             | `false` |
 | `PASTEFY_GRANT_ACCESS_REQUIRED` | Require admin approval for new accounts  | `false` |
 | `PASTEFY_LIST_PASTES`           | Enable `/paste` route listing all pastes | `false` |
 | `PASTEFY_PUBLIC_STATS`          | Make `/app/stats` public                 | `false` |

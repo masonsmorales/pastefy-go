@@ -158,6 +158,7 @@
     "openInEditor": "open in paste editor",
     "deleteFailed": "Could not delete the paste",
     "addTag": "Add a tag",
+    "generateAiSummary": "Generate AI summary",
     "removeTag": "Remove tag {{tag}}",
     "tagsFailed": "Could not update the tags",
     "deleteConfirmNamed": "Delete \"{{title}}\"? This can't be undone.",
@@ -244,7 +245,28 @@
     "name": "name",
     "create": "create",
     "deleteTitle": "Delete folder",
-    "deleteConfirm": "Are you sure you want to delete this folder?"
+    "deleteConfirm": "Are you sure you want to delete this folder?",
+    "moveTitle": "Move to folder",
+    "moveHint": "Choose where to file \"{{title}}\". It keeps its owner; only the folder changes.",
+    "moveLabel": "Folder",
+    "moveSearch": "Search folders",
+    "moveNoFolder": "No folder",
+    "moveConfirm": "Move",
+    "movedTo": "Moved to {{folder}}",
+    "movedOut": "Taken out of its folder",
+    "moveFailed": "The paste couldn't be moved",
+    "deleteConfirmNamed": "Delete \"{{name}}\"? This can't be undone.",
+    "deleteSubfolders_one": "Its subfolder is deleted too.",
+    "deleteSubfolders_other": "Its {{count}} subfolders are deleted too.",
+    "deleteOwnPastes_one": "Warning: your paste in it will be deleted too.",
+    "deleteOwnPastes_other": "Warning: your {{count}} pastes in it will be deleted too.",
+    "deleteOwnerPastes_one": "Warning: the folder owner's paste in it will be deleted too.",
+    "deleteOwnerPastes_other": "Warning: the folder owner's {{count}} pastes in it will be deleted too.",
+    "deleteKeptPastes_one": "One paste by someone else will be taken out of the folder and kept.",
+    "deleteKeptPastes_other": "{{count}} pastes by other people will be taken out of the folder and kept.",
+    "deleteEmpty": "There are no pastes in it.",
+    "deleteCountsUnknown": "Warning: every paste of the folder owner's in it and in its subfolders, private ones included, will be deleted too.",
+    "deleteFailed": "The folder couldn't be deleted"
   },
   "search": {
     "title": "Find the right paste faster",
@@ -281,7 +303,8 @@
     },
     "createPaste": {
       "detectedUrlYouMayWannaUse": "Detected Url. You may wanna use",
-      "punyshort": "punyshort"
+      "punyshort": "punyshort",
+      "saveFailed": "The paste wasn't saved. Please try again."
     },
     "sidebar": {
       "sourceCode": "Source Code"
@@ -1037,6 +1060,8 @@
       "clearUserFilter": "Clear User Filter",
       "signedInUsersOnly": "Signed-in users only",
       "clearOwnerFilter": "Clear Owner Filter",
+      "storedInS3": "Stored in S3",
+      "clearStorageFilter": "Clear Storage Filter",
       "changeVisibility": "Change visibility",
       "visibilityChanged": "Visibility changed to {{visibility}}",
       "visibilityChangeFailed": "The visibility couldn't be changed",
@@ -1050,7 +1075,19 @@
         "private": "Private",
         "newestFirst": "Newest first",
         "oldestFirst": "Oldest first"
-      }
+      },
+      "moveToFolder": "Move to folder",
+      "inFolder": "In {{folder}}"
+    },
+    "adminFolders": {
+      "searchByName": "Search folders by name",
+      "noFolders": "No folders match."
+    },
+    "adminTags": {
+      "searchByName": "Search tags",
+      "noTags": "No tags match.",
+      "pasteCount_one": "{{count}} paste",
+      "pasteCount_other": "{{count}} pastes"
     },
     "adminUsers": {
       "searchByUsernameEmailOrProvider": "Search by username, email, or provider",
@@ -1070,7 +1107,8 @@
       }
     },
     "loginViaApi": {
-      "loggingIn": "Logging in..."
+      "loggingIn": "Logging in...",
+      "codeExpired": "This sign-in link has expired or was already used. Please sign in again."
     },
     "apiKeysPage": {
       "apiDocs": "api-docs",
@@ -1135,6 +1173,7 @@
       }
     },
     "userHome": {
+      "toolsAndApi": "Tools and API",
       "descriptions": {
         "openTheEditorAndStartaNewPasteRightAway": "Open the editor and start a new paste right away.",
         "findSnippetsTitlesAndContentAcrossYourSavedWork": "Find snippets, titles, and content across your saved work.",

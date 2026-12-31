@@ -139,6 +139,16 @@ const router = createRouter({
               component: () => import('@/views/admin/AdminUsers.vue'),
             },
             {
+              path: 'folders',
+              name: 'admin-folders',
+              component: () => import('@/views/admin/AdminFolders.vue'),
+            },
+            {
+              path: 'tags',
+              name: 'admin-tags',
+              component: () => import('@/views/admin/AdminTags.vue'),
+            },
+            {
               path: 'analytics',
               name: 'admin-analytics',
               component: () => import('@/views/admin/AdminAnalytics.vue'),

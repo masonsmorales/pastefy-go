@@ -159,6 +159,14 @@ export const useCurrentPasteStore = defineStore('current-paste', () => {
     return multiPastes.value[currentMultiPasteIndex.value!]
   }
 
+  // When editing, an empty value tells the server to remove the folder or expiry; leaving it out keeps the old one
+  function editedFolder() {
+    return folder.value || (currentId.value ? '' : undefined)
+  }
+  function editedExpiry() {
+    return (expiresAtEnabled.value && expiresAt.value) || (currentId.value ? '' : undefined)
+  }
+
   function toPaste(): Paste {
     if (type.value === 'FILE') {
       // Editing a file paste: only its details change, never the file
@@ -166,8 +174,8 @@ export const useCurrentPasteStore = defineStore('current-paste', () => {
         title: title.value,
         visibility: visibility.value,
         tags: tags.value,
-        folder: folder.value,
-        expire_at: (expiresAtEnabled.value && expiresAt.value) || undefined,
+        folder: editedFolder(),
+        expire_at: editedExpiry(),
       } as Paste
     }
     const paste: Paste = {
@@ -178,8 +186,8 @@ export const useCurrentPasteStore = defineStore('current-paste', () => {
       type: type.value,
       tags: tags.value,
       forked_from: forkedFrom.value,
-      folder: folder.value,
-      expire_at: (expiresAtEnabled.value && expiresAt.value) || undefined,
+      folder: editedFolder(),
+      expire_at: editedExpiry(),
       ai: ai.value,
     }
 

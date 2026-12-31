@@ -12,6 +12,7 @@
 <img src="./.github/screenshots/paste.png" width="100%" >
 
 Pastefy is an open source alternative to Gists or Pastebin.<br>
+This repository is a fork whose server is written in Go 1.27.5 (the upstream server is Java). It keeps the same API, settings and database tables, so an existing database works as it is.<br>
 You want to share some code to your friends or just save it for yourself? Just paste it.
 
 Try out the public instance https://pastefy.app <br>
@@ -53,13 +54,14 @@ This fork of [interaapps/pastefy](https://github.com/interaapps/pastefy) adds:
 2. **Google sign-in over OpenID Connect (OIDC)**, which works with personal Google accounts.
 3. **Microsoft sign-in over OIDC**, which works with personal Microsoft accounts.
 4. **Local username/password sign-in** with an `admin` account (password from an environment variable, or generated into an owner-only file), a `set-password` command-line tool, **Change password** in account settings, a **Sign in** menu with self-service **registration**, and **password reset by an emailed code**.
-5. **Admin delete everywhere**: admins see a trash icon on every paste card (Explore, tags, search, profiles, folders, stars, the admin list) and on the paste page, including anonymous public pastes. The server checks the admin role on every delete. On the admin **Pastes** page, admins can also change any paste's visibility (a paste with no owner can't be made Private, because nobody could open it), and the **Created Pastes** and **Logged in Pastes** counts on the admin home open the matching list. Admins see **Explore** on their home page next to **Admin**.
+5. **Admin delete everywhere**: admins see a trash icon on every paste card (Explore, tags, search, profiles, folders, stars, the admin list) and on the paste page, including anonymous public pastes. The server checks the admin role on every delete. On the admin **Pastes** page, admins can also move any paste or file upload into any user's folder (it keeps its owner), change any paste's visibility (a paste with no owner can't be made Private, because nobody could open it), and every count on the admin home opens its list (pastes, signed-in users' pastes, S3 pastes, folders, users, tags). Admins see **Explore** on their home page next to **Admin**.
 6. **Expiry prefill**: turning on "Expires" fills in 24 hours from now instead of leaving the date blank.
 7. **Community tagging**: any signed-in user can add, change or remove tags on any public paste, and on any paste they own whatever its visibility. The server enforces this. Set `PASTEFY_ANONYMOUS_TAG_EDITING=true` to let signed-out visitors edit tags on public pastes too (default `false`).
 8. **File uploads** next to text pastes, up to 10 MB by default (`PASTEFY_UPLOAD_MAX_SIZE`), with the same title, tags, visibility, expiry, folders, comments and stars as a paste.
 9. **Time zones**: every signed-in user can pick a time zone in **Settings → Account**. Every time in the web interface shows its zone (for example `Dec 28, 2026, 6:13 PM PST`), and every server log line starts with a full timestamp and zone.
 10. **Remember me** on sign-in, off by default. Without it, the session ends when the browser closes or after 8 hours without activity; with it, it lasts 30 days. Signing out ends the session on the server.
-11. **New folder** in the editor's folder picker (the gear's settings), so a paste can be filed in a new folder without leaving the editor.
+11. **New folder** in the editor's folder picker (the gear's settings), so a paste can be filed in a new folder without leaving the editor. **Delete folder** asks first and warns how many of the owner's pastes will be deleted with it and how many of other people's pastes will be kept.
+12. **Tools on the signed-in home**: signed-in users see the same **Preview**, **Convert** and **Utilities** tool links as the signed-out home page, plus **API docs**.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list. This fork is versioned **7.0.0**: the switch to Public-by-default changes what existing API and `curl` clients get, and API timestamps are now ISO-8601 in UTC, so it's a major version under [Semantic Versioning](https://semver.org/).
 
@@ -68,10 +70,12 @@ See [CHANGELOG.md](CHANGELOG.md) for the full list. This fork is versioned **7.0
 - Google and Microsoft use the authorization code flow with **PKCE** (S256), a single-use **state** value tied to your browser by an HttpOnly, SameSite=Lax cookie (Secure when `SERVER_NAME` is https), and a **nonce**.
 - The ID token's signature is checked against the provider's published keys (RS256 only), along with issuer, audience, expiry and nonce. Accounts are matched on the provider's stable subject ID, never on email address.
 - Google and Microsoft access and refresh tokens are not stored. Pastefy keeps only its own session key.
+- The other providers (Discord, GitHub, Twitch, InteraApps and custom OAuth) also use a single-use **state** value tied to the browser by an HttpOnly, SameSite=Lax cookie. A callback without a matching state, without a code, or with a code the provider rejects is refused, and never creates an account.
+- After any provider sign-in, the browser gets a single-use code that works for 60 seconds, not the session key, so the key never appears in the address bar, browser history or proxy logs.
 - Local passwords are hashed with **Argon2id** (m=19 MiB, t=2, p=1). There are no password strength rules yet: no minimum length and no character requirements. Any non-empty password of up to 256 characters is accepted (counted in UTF-16 code units, so an emoji counts as 2). This applies to registration, password reset, **Change password**, `admin set-password` and `PASTEFY_LOCAL_ADMIN_PASSWORD`. A `PASTEFY_LOCAL_ADMIN_PASSWORD` longer than that stops the admin account from being created, with an error in the log that doesn't show the value; one made only of spaces counts as unset.
-- After 10 failed logins for a username, or 20 from one IP address, local login is refused for 15 minutes. One IP address can register 10 accounts an hour and request 10 password resets an hour; one email address gets at most 3 reset emails an hour.
-- Password reset codes are 8 random characters, expire after 15 minutes, are stored only as a SHA-256 hash, and stop working after 5 wrong guesses. Asking for a reset gives the same answer whether or not the email has an account. A successful reset signs the account out everywhere.
-- Changing the password signs out the account's other browser sessions. API keys keep working.
+- After 10 failed logins for a username from one client address, or 20 failed logins of any kind from one client address, local login from that address is refused for 15 minutes. Wrong passwords from other addresses can't lock an account. One client address can register 10 accounts an hour and request 10 password resets an hour; one email address gets at most 3 reset emails an hour. Behind a reverse proxy, set `PASTEFY_TRUSTED_PROXIES` (see [Running behind a reverse proxy](#running-behind-a-reverse-proxy)), or every visitor shares the proxy's address and these limits.
+- Password reset codes are 8 random characters, expire after 15 minutes, are stored only as a SHA-256 hash, and stop working after 5 wrong guesses. Asking for a reset gives the same answer whether or not the email has an account. A successful reset signs out every browser session; API keys and access tokens keep working.
+- Changing the password signs out the account's other browser sessions. API keys and access tokens keep working.
 - Client IDs, secrets, SMTP credentials and the initial admin password come only from environment variables or `.env`, and are never written to the log. The repository contains no secrets.
 
 > `SERVER_NAME` must be the exact public origin of your instance, for example `https://paste.example.com` (scheme, host and port if not default, and no trailing slash). The redirect URIs below are built from it, and they must match the provider registration character for character.
@@ -127,13 +131,13 @@ Local login is on by default (`PASTEFY_LOCAL_AUTH=true`). On start, if no local 
 **Change a password from the command line** (works for `admin` and any other local account, and creates the admin account if it's missing):
 ```bash
 # Prompts twice without echoing; the password is never printed or logged
-docker compose exec -it pastefy java -jar /usr/local/lib/backend.jar admin set-password
-docker compose exec -it pastefy java -jar /usr/local/lib/backend.jar admin set-password --username alice
+docker compose exec -it pastefy pastefy admin set-password
+docker compose exec -it pastefy pastefy admin set-password --username alice
 
 # For scripts: read the password from standard input
-printf '%s\n' "$NEW_PASSWORD" | docker compose exec -T pastefy java -jar /usr/local/lib/backend.jar admin set-password --stdin
+printf '%s\n' "$NEW_PASSWORD" | docker compose exec -T pastefy pastefy admin set-password --stdin
 ```
-Without Docker, run `java -jar backend/target/backend.jar admin set-password` from the directory that has your `.env`. Setting a password this way signs that account out of its browser sessions.
+Without Docker, run `./pastefy admin set-password` from the directory that has your `.env`. Setting a password this way signs that account out of its browser sessions.
 
 **Change a password in the web interface:** signed-in local users open the user menu, then **Account settings** (or **Settings → Account**), and use **Change password**. It asks for the current password and signs the account out on other devices.
 
@@ -169,7 +173,7 @@ PASTEFY_UPLOAD_MAX_SIZE=10MB   # per file; accepts KB, MB, GB (binary: 1 MB = 1,
 PASTEFY_UPLOAD_DIR=uploads     # where files are stored; /uploads in the Docker image unless you set it
 ```
 
-Files are kept on disk, so mount `PASTEFY_UPLOAD_DIR` on a volume (`docker-compose.yml` does this). They are not stored in MinIO or S3, even when MinIO is configured for pastes.
+Files are kept on disk, so mount `PASTEFY_UPLOAD_DIR` on a volume (`docker-compose.yml` does this). They are not moved to S3, even when optional S3 storage is set up for pastes.
 
 From the API or a script:
 ```bash
@@ -187,6 +191,24 @@ How uploaded files are kept from running in the browser:
 - Deleting a paste, or its expiry, deletes the file.
 
 For more isolation you can serve Pastefy from its own domain, separate from other sites you host, so that a downloaded file opened later can't reach their cookies.
+
+### Running behind a reverse proxy
+
+Sign-in limits and `RATELIMITER_*` count requests per client address. Behind a reverse proxy, such as the one on a Synology NAS, every request arrives from the proxy. List the proxy's addresses so Pastefy reads the client's address from `X-Forwarded-For` instead:
+
+```env
+PASTEFY_TRUSTED_PROXIES=172.16.0.0/12,127.0.0.1   # comma-separated IP addresses or CIDR ranges
+```
+
+For a request from one of those addresses, the client is the right-most address in `X-Forwarded-For` that isn't a trusted proxy. `X-Forwarded-For` from anywhere else is ignored, because a client can write anything there. Set only the addresses your proxy connects from; with Docker, that is usually the Docker network's gateway.
+
+### Text paste size
+
+`PASTEFY_PASTE_MAX_SIZE` (default `10MB`) is the largest text paste, counted in UTF-8 bytes, for the editor, the API and `curl -F` uploads. `0` means no limit, as before 7.0.0. Larger requests are refused with 413 before they're read into memory, and a JSON request without a `Content-Length` is refused with 411 (file uploads can still stream).
+
+### Slow connections
+
+A request's body is received in full before Pastefy starts handling it, so slow or stalled uploads don't use up the server's request slots. This covers bodies up to the largest request Pastefy accepts, and at most 64 MB. A request's headers have to arrive within 30 seconds, an idle kept-alive connection is closed after 60 seconds, and a connection that sends and receives nothing for 5 minutes is closed, even mid-request. If you set `PASTEFY_PASTE_MAX_SIZE=0` or an upload limit over 63 MB, larger bodies are still read while they're handled.
 
 ### Time zones
 
@@ -206,8 +228,8 @@ The sign-in dialog has **Remember me**, off by default. It applies to the passwo
 | Ended by the server | After `PASTEFY_SESSION_IDLE_MINUTES` without a request (default 480, which is 8 hours), or `PASTEFY_SESSION_MAX_HOURS` after sign-in (default 12) | `PASTEFY_REMEMBER_ME_DAYS` after sign-in (default 30) |
 
 - **Sign out** ends the session on the server, so a copied key stops working.
-- Changing or resetting a password ends all other sessions, remembered ones included.
-- API keys aren't affected by these limits.
+- Changing or resetting a password ends all other browser sessions, remembered ones included. API keys and access tokens keep working.
+- API keys aren't affected by the time limits.
 - A new account starts with a session that isn't remembered.
 - Sessions created before 7.0.0 had no end date. After the upgrade they are treated as remembered, and end 30 days after their first use.
 - The browser-session cookie holds the same key that's sent in the `Authorization` header. The server never reads it, so it can't be used for cross-site requests. It is `SameSite=Strict`, and `Secure` on https.
@@ -241,18 +263,19 @@ Pending Google and Microsoft logins are kept in memory for 10 minutes. If you ru
 See [Self-Hosting](https://docs.pastefy.app/self-hosting/index.html) for more options.
 
 ### Container-Less
+Needs Go 1.27.5 and Node.js. The web app is built into `web/dist/app` and compiled into the server binary.
 ```bash
-git clone https://github.com/interaapps/pastefy.git
-cd pastefy/frontend
-npm run install
+git clone https://github.com/masonsmorales/pastefy-go.git
+cd pastefy-go/frontend
+npm install
 npm run build
-cd ../backend
-mvn clean package
 cd ..
+go build -o pastefy ./cmd/pastefy
 cp .env.example .env
 nano .env
-java -jar backend/target/backend.jar
+./pastefy start
 ```
+`./pastefy --help` lists the other commands (`automigrate`, `admin set-password`, and the Elasticsearch and S3 storage tools).
 Using intelliJ? Look at [Develop](#Develop)
 
 ## Configuration
@@ -262,7 +285,7 @@ See [Configuration](https://docs.pastefy.app/self-hosting/configuration.html) fo
 
 Each setting can be an environment variable or a line in a `.env` file in the working directory. The defaults below are the values the code uses when a variable isn't set.
 
-On start, Pastefy checks every setting with a fixed form (true/false, numbers, sizes, choices, URLs). A value it doesn't accept is logged as an error that names the variable, for example `CONFIG ERROR: PASTEFY_PUBLIC_PASTES="maybe" isn't valid (expected true or false). Using the default instead: true.`, and the default is used, so the server keeps running. The exception is `DATABASE_DRIVER`, whose default `none` stops the server. Before a value is checked, spaces and one pair of surrounding quotes (`"..."` or `'...'`) are removed, so `PASTEFY_ANONYMOUS_TAG_EDITING="true"` in `.env` works. An empty value counts as unset. Free text (names, paths, passwords, keys and other secrets) isn't checked or changed, and secret values never appear in the log.
+On start, Pastefy checks every setting with a fixed form (true/false, numbers, sizes, choices, URLs). A value it doesn't accept is logged as an error that names the variable, for example `CONFIG ERROR: PASTEFY_PUBLIC_PASTES="maybe" isn't valid (expected true or false). Using the default instead: true.`, and the default is used, so the server keeps running. The exception is `DATABASE_DRIVER`, whose default `none` stops the server. In `.env`, a line can have a comment after the value (`PASTEFY_ANONYMOUS_TAG_EDITING="true" # let visitors tag`); on an unquoted value a `#` starts a comment only after a space. Single quotes are taken literally, and double quotes allow `\"`, `\\`, `\n` and `\t`. A line Pastefy can't read is logged as `CONFIG ERROR: .env line N ...` (never with its value) and skipped. Real environment variables win over `.env`. Before a value is checked, spaces and one pair of surrounding quotes (`"..."` or `'...'`) are removed, so `PASTEFY_ANONYMOUS_TAG_EDITING="true"` works as an environment variable too. An empty value counts as unset. Free text (names, paths, passwords, keys and other secrets) isn't checked or changed, and secret values never appear in the log.
 
 **Server**
 
@@ -271,14 +294,14 @@ On start, Pastefy checks every setting with a fixed form (true/false, numbers, s
 | `HTTP_SERVER_PORT` | `80` | 1 to 65535 |
 | `SERVER_NAME` | `http://localhost` | the public origin as an `http://` or `https://` URL, no trailing slash |
 | `HTTP_SERVER_CORS` | not set (no CORS header) | an origin, or `*` |
-| `HTTP_SERVER_TMP` | not set (the system's temporary folder) | a folder for multipart uploads |
+| `HTTP_SERVER_TMP` | not set | has no effect (uploads are written to `PASTEFY_UPLOAD_DIR/tmp`) |
 | `HTTP_SERVER_MIN_THREADS` | `8` | a whole number of at least 1 |
 | `HTTP_SERVER_MIN_MAXTHREADS` | CPU count × `HTTP_SERVER_MIN_MAXTHREADS_CPU_MULTIPLIER` | a whole number of at least 1 |
 | `HTTP_SERVER_MIN_MAXTHREADS_CPU_MULTIPLIER` | `4` | a whole number of at least 1 |
 | `PASTEFY_LOG_TIMEZONE` | the server's time zone | an IANA name such as `America/Los_Angeles`; only as a real environment variable, not in `.env` |
 | `PASTEFY_DEV` | `false` | `true` or `false` |
 
-The three `HTTP_SERVER_MIN_*` variables are read before settings are loaded, so they currently have no effect and the defaults always apply. This is upstream behavior.
+The three `HTTP_SERVER_MIN_*` variables set how many requests the server handles at once: the larger of `HTTP_SERVER_MIN_THREADS` and `HTTP_SERVER_MIN_MAXTHREADS` (16 on a 4-CPU machine with the defaults). Further requests wait for a free slot. The Java server used the same number as its worker thread count; the start-up log line shows the value.
 
 **Database**
 
@@ -293,8 +316,8 @@ The three `HTTP_SERVER_MIN_*` variables are read before settings are loaded, so 
 | `DATABASE_FILE` | `sb.sqlite` | SQLite file path |
 | `DATABASE_POOL_MIN` | `20` | a whole number of at least 1 |
 | `DATABASE_POOL_MAX` | `50` | a whole number of at least 1 |
-| `DATABASE_CUSTOMPARAMS_CACHE_PREP_STMTS`, `..._USE_SERVER_PREP_STMTS`, `..._CACHE_RESULT_SET_METADATA`, `..._CACHE_SERVER_CONFIGURATION`, `..._MAINTAIN_TIME_STATS` | not set (the MySQL driver's default) | `true` or `false` |
-| `DATABASE_CUSTOMPARAMS_PREP_STMT_CACHE_SIZE`, `..._PREP_STMT_CACHE_SQL_LIMIT` | not set (the MySQL driver's default) | a whole number of at least 0 |
+| `DATABASE_CUSTOMPARAMS_CACHE_PREP_STMTS`, `..._USE_SERVER_PREP_STMTS`, `..._CACHE_RESULT_SET_METADATA`, `..._CACHE_SERVER_CONFIGURATION`, `..._MAINTAIN_TIME_STATS` | not set | `true` or `false`; checked but ignored (they were options of the Java MySQL driver) |
+| `DATABASE_CUSTOMPARAMS_PREP_STMT_CACHE_SIZE`, `..._PREP_STMT_CACHE_SQL_LIMIT` | not set | a whole number of at least 0; checked but ignored |
 | `PASTEFY_AUTOMIGRATE` | `true` | `true` or `false` |
 
 **Sign-in and sessions**
@@ -319,9 +342,8 @@ The three `HTTP_SERVER_MIN_*` variables are read before settings are loaded, so 
 
 | Variable | Default | Accepted values |
 |---|---|---|
-| `PASTEFY_LOGIN_REQUIRED` | `false` | `true` or `false` |
+| `PASTEFY_LOGIN_REQUIRED` | `false` | `true` or `false`; `true` requires a sign-in to open, list, preview or create pastes, and to see tags, profiles and folders |
 | `PASTEFY_LOGIN_REQUIRED_CREATE` | `false` | `true` or `false` |
-| `PASTEFY_LOGIN_REQUIRED_READ` | `false` | `true` or `false` |
 | `PASTEFY_PUBLIC_PASTES` | `true` | `true` or `false` |
 | `PASTEFY_LIST_PASTES` | `false` | `true` or `false` |
 | `PASTEFY_PUBLIC_STATS` | `false` | `true` or `false` |
@@ -330,7 +352,9 @@ The three `HTTP_SERVER_MIN_*` variables are read before settings are loaded, so 
 | `PASTEFY_PAGINATION_PAGE_LIMIT` | `50` (the page size when a request gives none; when set, it also caps `page_limit`) | a whole number of at least 1 |
 | `PASTEFY_UPLOAD_MAX_SIZE` | `10MB` | a size such as `10MB`, `512KB`, `1GB` or a number of bytes; `0` turns uploads off |
 | `PASTEFY_UPLOAD_DIR` | `uploads` | folder path |
-| `RATELIMITER_MILLIS` | not set (rate limiting off) | a whole number of at least 1 |
+| `PASTEFY_PASTE_MAX_SIZE` | `10MB` | a size such as `10MB`, `512KB` or a number of bytes; `0` means no limit |
+| `PASTEFY_TRUSTED_PROXIES` | not set (the connection's address is the client) | comma-separated IP addresses or CIDR ranges, such as `172.16.0.0/12,127.0.0.1` |
+| `RATELIMITER_MILLIS` | not set (rate limiting off) | a whole number of at least 1; when set, each client address may create `RATELIMITER_LIMIT` pastes or comments per this many milliseconds |
 | `RATELIMITER_LIMIT` | `5` | a whole number of at least 1 |
 
 **Appearance and link previews**
@@ -369,18 +393,18 @@ The three `HTTP_SERVER_MIN_*` variables are read before settings are loaded, so 
 | `REDIS_POOL_MAX` | `128` | a whole number of at least 1 |
 | `REDIS_POOL_MAX_IDLE` | `64` | a whole number of at least 0 |
 | `REDIS_POOL_MIN_IDLE` | `16` | a whole number of at least 0 |
-| `REDIS_POOL_TEXT_ON_BORROW` | `true` | `true` or `false` |
-| `REDIS_POOL_TEST_WHILE_IDLE` | `true` | `true` or `false` |
-| `REDIS_POOL_TIME_BETWEEN_EVICTION_MILLIS` | `30000` | a whole number |
+| `REDIS_POOL_TEXT_ON_BORROW` | `true` | `true` or `false`; checked but ignored |
+| `REDIS_POOL_TEST_WHILE_IDLE` | `true` | `true` or `false`; checked but ignored |
+| `REDIS_POOL_TIME_BETWEEN_EVICTION_MILLIS` | `30000` | a whole number; checked but ignored |
 | `REDIS_POOL_MIN_EVICTABLE_IDLE_TIME_MILLIS` | `60000` | a whole number |
 | `REDIS_POOL_TIMEOUT` | `1000` | a whole number of at least 0 |
-| `MINIO_SERVER` | not set (MinIO off) | endpoint |
+| `MINIO_SERVER` | not set (S3 storage off) | endpoint |
 | `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | not set | credentials |
 | `MINIO_BUCKET` | `pastefy` | bucket name |
 | `MINIO_REGION` | not set | region |
 | `MINIO_POOL` | `50` | a whole number of at least 1 |
-| `MINIO_PASTESIZE_THRESHOLD` | `-1` (every paste goes to MinIO) | a whole number of at least -1 |
-| `SERVER_BUCKET` | not set | bucket name used for older MinIO pastes that don't record one |
+| `MINIO_PASTESIZE_THRESHOLD` | `-1` (every paste goes to S3) | a whole number of at least -1 |
+| `SERVER_BUCKET` | not set | bucket name used for older S3 pastes that don't record one |
 
 **AI**
 
@@ -435,30 +459,35 @@ OAUTH2_INTERAAPPS_CLIENT_SECRET=ASDFASDF
 
 #### Custom OIDC Example
 ```properties
-OAUTH2_CUSTOM_CLIENT_ID=CLIENT_ID
-OAUTH2_CUSTOM_CLIENT_SECRET=SECRET
-OAUTH2_CUSTOM_AUTH_ENDPOINT=https://accounts.interaapps.de/auth/oauth2
-OAUTH2_CUSTOM_TOKEN_ENDPOINT=https://accounts.interaapps.de/api/v2/authorization/oauth2/access_token
-OAUTH2_CUSTOM_USERINFO_ENDPOINT=https://accounts.interaapps.de/api/v2/oidc/userinfo
+OAUTH2_OIDC_CLIENT_ID=CLIENT_ID
+OAUTH2_OIDC_CLIENT_SECRET=SECRET
+OAUTH2_OIDC_AUTH_ENDPOINT=https://accounts.interaapps.de/auth/oauth2
+OAUTH2_OIDC_TOKEN_ENDPOINT=https://accounts.interaapps.de/api/v2/authorization/oauth2/access_token
+OAUTH2_OIDC_USERINFO_ENDPOINT=https://accounts.interaapps.de/api/v2/oidc/userinfo
 ```
 
 ## Develop
 
-#### Build frontend into the backend
+#### Server
 ```bash
-# You might want to build the frontend
+go test ./...                      # unit and end-to-end tests (SQLite; no database server needed)
+go run ./cmd/pastefy start         # reads .env from the current directory
+```
+The code is in `cmd/pastefy` (the command) and `internal/` (one package per area: `config`, `store` for the database, `httpx` for routing, `auth`, `oauth`, `pastes`, `api`, `integrations`).
+
+#### Build the frontend into the server
+```bash
 cd frontend
-npm build prod
+npm install
+npm run build    # writes ../web/dist/app, which go build embeds
 ```
 
 #### Frontend
-Run the backend (On port 1337) and then go to the frontend and run
+Run the server on port 1337 and then go to the frontend and run
 ```bash
 cd frontend
-npm run serve
+npm run dev
 ```
-
-We are using IntelliJ Idea and Visual Studio code.
 
 ### API
 You can find the docs of the Pastefy-Rest-APi here: [Docs](https://docs.pastefy.app/api/)
