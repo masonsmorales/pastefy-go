@@ -145,12 +145,7 @@ watch(search, useDebounceFn(reloadFirstPage, 250))
         </div>
       </div>
 
-      <Pagination
-        v-model:page="page"
-        :has-next="hasNext"
-        :loading="isLoading"
-        @update:page="load"
-      />
+      <Pagination v-model:page="page" :has-next="hasNext" :loading="isLoading" />
     </div>
   </div>
 </template>

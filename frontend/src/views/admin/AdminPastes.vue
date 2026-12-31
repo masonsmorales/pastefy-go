@@ -418,12 +418,7 @@ const formatDate = (value?: string) => {
         </div>
       </div>
 
-      <Pagination
-        v-model:page="page"
-        :has-next="hasNext"
-        :loading="isLoading"
-        @update:page="load"
-      />
+      <Pagination v-model:page="page" :has-next="hasNext" :loading="isLoading" />
     </div>
     <MoveToFolderModal v-model:visible="moveVisible" :paste="moveTarget" @moved="onMoved" />
   </div>

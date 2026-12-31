@@ -70,10 +70,12 @@ See [CHANGELOG.md](CHANGELOG.md) for the full list. This fork is versioned **7.0
 - Google and Microsoft use the authorization code flow with **PKCE** (S256), a single-use **state** value tied to your browser by an HttpOnly, SameSite=Lax cookie (Secure when `SERVER_NAME` is https), and a **nonce**.
 - The ID token's signature is checked against the provider's published keys (RS256 only), along with issuer, audience, expiry and nonce. Accounts are matched on the provider's stable subject ID, never on email address.
 - Google and Microsoft access and refresh tokens are not stored. Pastefy keeps only its own session key.
+- The other providers (Discord, GitHub, Twitch, InteraApps and custom OAuth) also use a single-use **state** value tied to the browser by an HttpOnly, SameSite=Lax cookie. A callback without a matching state, without a code, or with a code the provider rejects is refused, and never creates an account.
+- After any provider sign-in, the browser gets a single-use code that works for 60 seconds, not the session key, so the key never appears in the address bar, browser history or proxy logs.
 - Local passwords are hashed with **Argon2id** (m=19 MiB, t=2, p=1). There are no password strength rules yet: no minimum length and no character requirements. Any non-empty password of up to 256 characters is accepted (counted in UTF-16 code units, so an emoji counts as 2). This applies to registration, password reset, **Change password**, `admin set-password` and `PASTEFY_LOCAL_ADMIN_PASSWORD`. A `PASTEFY_LOCAL_ADMIN_PASSWORD` longer than that stops the admin account from being created, with an error in the log that doesn't show the value; one made only of spaces counts as unset.
-- After 10 failed logins for a username, or 20 from one IP address, local login is refused for 15 minutes. One IP address can register 10 accounts an hour and request 10 password resets an hour; one email address gets at most 3 reset emails an hour.
-- Password reset codes are 8 random characters, expire after 15 minutes, are stored only as a SHA-256 hash, and stop working after 5 wrong guesses. Asking for a reset gives the same answer whether or not the email has an account. A successful reset signs the account out everywhere.
-- Changing the password signs out the account's other browser sessions. API keys keep working.
+- After 10 failed logins for a username from one client address, or 20 failed logins of any kind from one client address, local login from that address is refused for 15 minutes. Wrong passwords from other addresses can't lock an account. One client address can register 10 accounts an hour and request 10 password resets an hour; one email address gets at most 3 reset emails an hour. Behind a reverse proxy, set `PASTEFY_TRUSTED_PROXIES` (see [Running behind a reverse proxy](#running-behind-a-reverse-proxy)), or every visitor shares the proxy's address and these limits.
+- Password reset codes are 8 random characters, expire after 15 minutes, are stored only as a SHA-256 hash, and stop working after 5 wrong guesses. Asking for a reset gives the same answer whether or not the email has an account. A successful reset signs out every browser session; API keys and access tokens keep working.
+- Changing the password signs out the account's other browser sessions. API keys and access tokens keep working.
 - Client IDs, secrets, SMTP credentials and the initial admin password come only from environment variables or `.env`, and are never written to the log. The repository contains no secrets.
 
 > `SERVER_NAME` must be the exact public origin of your instance, for example `https://paste.example.com` (scheme, host and port if not default, and no trailing slash). The redirect URIs below are built from it, and they must match the provider registration character for character.
@@ -190,6 +192,24 @@ How uploaded files are kept from running in the browser:
 
 For more isolation you can serve Pastefy from its own domain, separate from other sites you host, so that a downloaded file opened later can't reach their cookies.
 
+### Running behind a reverse proxy
+
+Sign-in limits and `RATELIMITER_*` count requests per client address. Behind a reverse proxy, such as the one on a Synology NAS, every request arrives from the proxy. List the proxy's addresses so Pastefy reads the client's address from `X-Forwarded-For` instead:
+
+```env
+PASTEFY_TRUSTED_PROXIES=172.16.0.0/12,127.0.0.1   # comma-separated IP addresses or CIDR ranges
+```
+
+For a request from one of those addresses, the client is the right-most address in `X-Forwarded-For` that isn't a trusted proxy. `X-Forwarded-For` from anywhere else is ignored, because a client can write anything there. Set only the addresses your proxy connects from; with Docker, that is usually the Docker network's gateway.
+
+### Text paste size
+
+`PASTEFY_PASTE_MAX_SIZE` (default `10MB`) is the largest text paste, counted in UTF-8 bytes, for the editor, the API and `curl -F` uploads. `0` means no limit, as before 7.0.0. Larger requests are refused with 413 before they're read into memory, and a JSON request without a `Content-Length` is refused with 411 (file uploads can still stream).
+
+### Slow connections
+
+A request's body is received in full before Pastefy starts handling it, so slow or stalled uploads don't use up the server's request slots. This covers bodies up to the largest request Pastefy accepts, and at most 64 MB. A request's headers have to arrive within 30 seconds, an idle kept-alive connection is closed after 60 seconds, and a connection that sends and receives nothing for 5 minutes is closed, even mid-request. If you set `PASTEFY_PASTE_MAX_SIZE=0` or an upload limit over 63 MB, larger bodies are still read while they're handled.
+
 ### Time zones
 
 Signed-in users pick a time zone in **Settings → Account** (also **Account settings** in the user menu). **Automatic** follows the device's zone, and signed-out visitors always see their device's zone. Every time in the web interface shows its zone after it, and the expiry picker shows times in that zone and names it. Analytics charts show hours in your zone and longer periods as UTC dates, because they're counted in UTC.
@@ -208,8 +228,8 @@ The sign-in dialog has **Remember me**, off by default. It applies to the passwo
 | Ended by the server | After `PASTEFY_SESSION_IDLE_MINUTES` without a request (default 480, which is 8 hours), or `PASTEFY_SESSION_MAX_HOURS` after sign-in (default 12) | `PASTEFY_REMEMBER_ME_DAYS` after sign-in (default 30) |
 
 - **Sign out** ends the session on the server, so a copied key stops working.
-- Changing or resetting a password ends all other sessions, remembered ones included.
-- API keys aren't affected by these limits.
+- Changing or resetting a password ends all other browser sessions, remembered ones included. API keys and access tokens keep working.
+- API keys aren't affected by the time limits.
 - A new account starts with a session that isn't remembered.
 - Sessions created before 7.0.0 had no end date. After the upgrade they are treated as remembered, and end 30 days after their first use.
 - The browser-session cookie holds the same key that's sent in the `Authorization` header. The server never reads it, so it can't be used for cross-site requests. It is `SameSite=Strict`, and `Secure` on https.
@@ -333,7 +353,9 @@ The three `HTTP_SERVER_MIN_*` variables set how many requests the server handles
 | `PASTEFY_PAGINATION_PAGE_LIMIT` | `50` (the page size when a request gives none; when set, it also caps `page_limit`) | a whole number of at least 1 |
 | `PASTEFY_UPLOAD_MAX_SIZE` | `10MB` | a size such as `10MB`, `512KB`, `1GB` or a number of bytes; `0` turns uploads off |
 | `PASTEFY_UPLOAD_DIR` | `uploads` | folder path |
-| `RATELIMITER_MILLIS` | not set (rate limiting off) | a whole number of at least 1 |
+| `PASTEFY_PASTE_MAX_SIZE` | `10MB` | a size such as `10MB`, `512KB` or a number of bytes; `0` means no limit |
+| `PASTEFY_TRUSTED_PROXIES` | not set (the connection's address is the client) | comma-separated IP addresses or CIDR ranges, such as `172.16.0.0/12,127.0.0.1` |
+| `RATELIMITER_MILLIS` | not set (rate limiting off) | a whole number of at least 1; when set, each client address may create `RATELIMITER_LIMIT` pastes or comments per this many milliseconds |
 | `RATELIMITER_LIMIT` | `5` | a whole number of at least 1 |
 
 **Appearance and link previews**

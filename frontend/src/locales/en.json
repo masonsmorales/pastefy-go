@@ -158,6 +158,7 @@
     "openInEditor": "open in paste editor",
     "deleteFailed": "Could not delete the paste",
     "addTag": "Add a tag",
+    "generateAiSummary": "Generate AI summary",
     "removeTag": "Remove tag {{tag}}",
     "tagsFailed": "Could not update the tags",
     "deleteConfirmNamed": "Delete \"{{title}}\"? This can't be undone.",
@@ -264,6 +265,7 @@
     "deleteKeptPastes_one": "One paste by someone else will be taken out of the folder and kept.",
     "deleteKeptPastes_other": "{{count}} pastes by other people will be taken out of the folder and kept.",
     "deleteEmpty": "There are no pastes in it.",
+    "deleteCountsUnknown": "Warning: every paste of the folder owner's in it and in its subfolders, private ones included, will be deleted too.",
     "deleteFailed": "The folder couldn't be deleted"
   },
   "search": {
@@ -301,7 +303,8 @@
     },
     "createPaste": {
       "detectedUrlYouMayWannaUse": "Detected Url. You may wanna use",
-      "punyshort": "punyshort"
+      "punyshort": "punyshort",
+      "saveFailed": "The paste wasn't saved. Please try again."
     },
     "sidebar": {
       "sourceCode": "Source Code"
@@ -1104,7 +1107,8 @@
       }
     },
     "loginViaApi": {
-      "loggingIn": "Logging in..."
+      "loggingIn": "Logging in...",
+      "codeExpired": "This sign-in link has expired or was already used. Please sign in again."
     },
     "apiKeysPage": {
       "apiDocs": "api-docs",

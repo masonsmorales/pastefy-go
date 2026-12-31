@@ -13,6 +13,7 @@ import router from '@/router'
 import { useTranslation } from 'i18next-vue'
 import { useToast } from 'primevue/usetoast'
 import { useCurrentUserStore } from '@/stores/current-user.ts'
+import { computed } from 'vue'
 
 useTitle(`Folder | Pastefy`)
 
@@ -47,7 +48,9 @@ type DeleteSummary = { deleted_pastes: number; kept_pastes: number; subfolders: 
 // pastes by other people that an admin filed here are taken out and kept
 const deleteMessage = (summary?: DeleteSummary) => {
   const name = folder.value?.name || ''
-  if (!summary) return t('folder.deleteConfirmNamed', { name })
+  // Without the counts, still warn that the owner's pastes go with the folder
+  if (!summary)
+    return `${t('folder.deleteConfirmNamed', { name })} ${t('folder.deleteCountsUnknown')}`
   const mine = folder.value?.user_id && folder.value.user_id === currentUser.user?.id
   const parts = [t('folder.deleteConfirmNamed', { name })]
   if (summary.subfolders) parts.push(t('folder.deleteSubfolders', { count: summary.subfolders }))
@@ -61,6 +64,13 @@ const deleteMessage = (summary?: DeleteSummary) => {
   if (!summary.deleted_pastes && !summary.kept_pastes) parts.push(t('folder.deleteEmpty'))
   return parts.join(' ')
 }
+
+// Only the folder's owner and admins can delete it, so only they see the button
+const canDelete = computed(
+  () =>
+    !!currentUser.user &&
+    (currentUser.user.type === 'ADMIN' || folder.value?.user_id === currentUser.user.id),
+)
 
 const deleteFolder = async () => {
   let summary: DeleteSummary | undefined
@@ -99,7 +109,14 @@ const deleteFolder = async () => {
           {{ folder.name }}
         </h1>
 
-        <Button icon="ti ti-trash text-lg" text severity="contrast" @click="deleteFolder" />
+        <Button
+          v-if="canDelete"
+          icon="ti ti-trash text-lg"
+          text
+          severity="contrast"
+          :aria-label="$t('common.delete')"
+          @click="deleteFolder"
+        />
       </div>
       <div class="mb-14">
         <h2 class="mb-4 text-xl font-bold">{{ $t('paste.folders') }}</h2>

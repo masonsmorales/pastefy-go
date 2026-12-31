@@ -260,7 +260,6 @@ const getUserTypeSeverity = (type: UserType) => {
         v-model:page="page"
         :has-next="hasNext"
         :loading="isLoading"
-        @update:page="load"
       />
     </div>
   </div>
