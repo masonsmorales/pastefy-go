@@ -30,6 +30,9 @@ type fakeES struct {
 	reqs        []request
 	indexExists bool
 	hits        string
+	// failMethod answers every request with this method with failStatus (for example DELETE with 503)
+	failMethod string
+	failStatus int
 }
 
 func newFakeES(t *testing.T) *fakeES {
@@ -38,11 +41,14 @@ func newFakeES(t *testing.T) *fakeES {
 		b, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.reqs = append(f.reqs, request{r.Method, r.URL.Path, string(b), r.Header.Get("Authorization")})
-		exists, hits := f.indexExists, f.hits
+		exists, hits, failMethod, failStatus := f.indexExists, f.hits, f.failMethod, f.failStatus
 		f.mu.Unlock()
 		w.Header().Set("X-Elastic-Product", "Elasticsearch")
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.Method == failMethod:
+			w.WriteHeader(failStatus)
+			io.WriteString(w, `{"error":"failed"}`)
 		case r.Method == http.MethodHead:
 			if exists {
 				w.WriteHeader(200)
@@ -130,7 +136,8 @@ func clientFor(t *testing.T, f *fakeES, exists bool) *Client {
 }
 
 // javaMapping is the index creation body the Java server sent (recorded from it).
-const javaMapping = `{"mappings":{"properties":{"visibility":{"type":"keyword"},"forkedFrom":{"type":"keyword"},"title":{"type":"text","fields":{"keyword":{"type":"keyword"}}},"type":{"type":"keyword"},"expireAt":{"type":"date"},"version":{"type":"integer"},"userId":{"type":"keyword"},"content":{"type":"text"},"engagementScore":{"type":"integer"},"tags":{"type":"keyword"},"createdAt":{"type":"date"},"starCount":{"type":"integer"},"folder":{"type":"keyword"},"encrypted":{"type":"boolean"},"starredBy":{"type":"keyword"},"storageType":{"type":"keyword"},"user":{"type":"object","properties":{"authProvider":{"type":"keyword"},"createdAt":{"type":"date"},"uniqueName":{"type":"text","fields":{"keyword":{"type":"keyword"}}},"name":{"type":"text","fields":{"keyword":{"type":"keyword"}}},"id":{"type":"keyword"},"avatar":{"type":"text"},"type":{"type":"keyword"},"authId":{"type":"keyword"},"eMail":{"type":"text","fields":{"keyword":{"type":"keyword"}}},"updatedAt":{"type":"date"}}},"key":{"type":"keyword"},"updatedAt":{"type":"date"}}}}`
+// javaMapping is the Java server's mapping (since 41d023c it no longer has user.eMail)
+const javaMapping = `{"mappings":{"properties":{"visibility":{"type":"keyword"},"forkedFrom":{"type":"keyword"},"title":{"type":"text","fields":{"keyword":{"type":"keyword"}}},"type":{"type":"keyword"},"expireAt":{"type":"date"},"version":{"type":"integer"},"userId":{"type":"keyword"},"content":{"type":"text"},"engagementScore":{"type":"integer"},"tags":{"type":"keyword"},"createdAt":{"type":"date"},"starCount":{"type":"integer"},"folder":{"type":"keyword"},"encrypted":{"type":"boolean"},"starredBy":{"type":"keyword"},"storageType":{"type":"keyword"},"user":{"type":"object","properties":{"authProvider":{"type":"keyword"},"createdAt":{"type":"date"},"uniqueName":{"type":"text","fields":{"keyword":{"type":"keyword"}}},"name":{"type":"text","fields":{"keyword":{"type":"keyword"}}},"id":{"type":"keyword"},"avatar":{"type":"text"},"type":{"type":"keyword"},"authId":{"type":"keyword"},"updatedAt":{"type":"date"}}},"key":{"type":"keyword"},"updatedAt":{"type":"date"}}}}`
 
 func TestMigrateCreatesIndexLikeJava(t *testing.T) {
 	f := newFakeES(t)
@@ -202,7 +209,7 @@ func TestStorePasteSendsJavaDocument(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 	// Recorded from the Java server (times differ: the Java paste had milliseconds)
-	want := `{"id":1,"key":"UJPJk2V6","title":"hello.py","content":"print(1)","userId":"cbXYxTur","encrypted":false,"type":"PASTE","visibility":"PUBLIC","createdAt":1798590069000,"updatedAt":1798590069000,"storageType":"DATABASE","version":1,"engagementScore":0,"tags":["python"],"starCount":0,"starredBy":[],"user":{"id":"cbXYxTur","name":"esuser","uniqueName":"esuser","eMail":"esuser@example.com","authId":"esuser","authProvider":"LOCAL","type":"USER","createdAt":1798590069000,"updatedAt":1798590069000}}`
+	want := `{"id":1,"key":"UJPJk2V6","title":"hello.py","content":"print(1)","userId":"cbXYxTur","encrypted":false,"type":"PASTE","visibility":"PUBLIC","createdAt":1798590069000,"updatedAt":1798590069000,"storageType":"DATABASE","version":1,"engagementScore":0,"tags":["python"],"starCount":0,"starredBy":[],"user":{"id":"cbXYxTur","name":"esuser","uniqueName":"esuser","authId":"esuser","authProvider":"LOCAL","type":"USER","createdAt":1798590069000,"updatedAt":1798590069000}}`
 	if canonical(t, r.Body) != canonical(t, want) {
 		t.Errorf("document differs:\n got %s\nwant %s", r.Body, want)
 	}
@@ -461,5 +468,75 @@ func TestSearchDropsStaleHits(t *testing.T) {
 		if !f.saw(w) {
 			t.Errorf("index request %q not sent", w)
 		}
+	}
+}
+
+func (f *fakeES) fail(method string, status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failMethod, f.failStatus = method, status
+}
+
+// TestFailedIndexCallsAreRetried checks that a failed index leaves the paste unmarked, that an index of an older
+// version doesn't mark a newer one, that a failed removal is kept, and that the minute retry finishes both.
+func TestFailedIndexCallsAreRetried(t *testing.T) {
+	f := newFakeES(t)
+	a := testapp.New(t, nil)
+	c := clientFor(t, f, true)
+	x := &Index{C: c, Store: a.Store}
+	u := testapp.User(t, a, "cbXYxTur", "esuser")
+	p := testapp.Paste(t, a, "UJPJk2V6", "hello.py", "print(1)", u)
+	indexed := func(id int) bool {
+		var v bool
+		a.DB.Get(&v, "SELECT `indexed_in_elastic` FROM `pastefy_pastes` WHERE `id` = ?", id)
+		return v
+	}
+
+	f.fail("PUT", 503)
+	x.StorePaste(p)
+	if indexed(p.ID) {
+		t.Fatal("a failed index marked the paste as indexed")
+	}
+	f.fail("", 0)
+
+	// An index of version 1 doesn't mark the paste once version 2 is saved
+	a.DB.Exec("UPDATE `pastefy_pastes` SET `version` = 2 WHERE `id` = ?", p.ID)
+	old := *p
+	old.Version = store.Ptr(1)
+	x.StorePaste(&old)
+	if indexed(p.ID) {
+		t.Fatal("an index of an older version marked the paste as indexed")
+	}
+
+	// A failed removal is kept; a 404 counts as removed
+	f.fail("DELETE", 503)
+	x.DeletePaste(&store.Paste{ID: 77})
+	f.fail("DELETE", 404)
+	x.DeletePaste(&store.Paste{ID: 78})
+	var pending []int
+	a.DB.Select(&pending, "SELECT `paste_id` FROM `pastefy_elastic_pending_deletes`")
+	if len(pending) != 1 || pending[0] != 77 {
+		t.Fatalf("pending removals = %v, want [77]", pending)
+	}
+	f.fail("", 0)
+
+	// The retry skips pastes changed in the last minute, then indexes the rest and removes what's pending
+	a.DB.Exec("UPDATE `pastefy_pastes` SET `updated_at` = ? WHERE `id` = ?", store.Now(), p.ID)
+	x.RetryPending()
+	if indexed(p.ID) {
+		t.Error("the retry indexed a paste changed less than a minute ago")
+	}
+	a.DB.Exec("UPDATE `pastefy_pastes` SET `updated_at` = ? WHERE `id` = ?", store.Now().Add(-2*time.Minute), p.ID)
+	x.RetryPending()
+	if !indexed(p.ID) {
+		t.Error("the retry didn't index the paste")
+	}
+	if !f.saw("DELETE /pastefy_pastes/_doc/77") {
+		t.Error("the retry didn't remove paste 77")
+	}
+	pending = nil
+	a.DB.Select(&pending, "SELECT `paste_id` FROM `pastefy_elastic_pending_deletes`")
+	if len(pending) != 0 {
+		t.Errorf("pending removals left: %v", pending)
 	}
 }

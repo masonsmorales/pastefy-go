@@ -322,3 +322,12 @@ type BackgroundJob struct {
 	CreatedAt     time.Time  `db:"created_at"`
 	UpdatedAt     time.Time  `db:"updated_at"`
 }
+
+// ElasticPendingDelete is a deleted paste whose removal from Elasticsearch failed. The paste row is already gone, so
+// this keeps the ID until a retry removes the search copy (pastefy_elastic_pending_deletes).
+type ElasticPendingDelete struct {
+	ID        int       `db:"id,auto"`
+	PasteID   int       `db:"paste_id"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
+}

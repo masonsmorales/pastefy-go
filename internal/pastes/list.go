@@ -29,6 +29,15 @@ func ParseListParams(a *app.App, c *httpx.Ctx) (*ListParams, error) {
 		return nil, err
 	}
 	p := &ListParams{ListParams: lp}
+	// Only the caller's own filters and sort are checked; the server's own filters are added after this
+	if c.QueryHas("sort") {
+		if err := checkSort(p.Sort); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkFilters(p.Filters); err != nil {
+		return nil, err
+	}
 	if c.QueryHas("filter_tags") {
 		for _, t := range strings.Split(c.Query("filter_tags"), ",") {
 			if t != "" {
@@ -38,6 +47,67 @@ func ParseListParams(a *app.App, c *httpx.Ctx) (*ListParams, error) {
 	}
 	p.ShortenContent = strings.EqualFold(c.Query("shorten_content"), "true")
 	return p, nil
+}
+
+// filterFields and sortFields are the fields a caller may filter or sort a paste list by, as in the Java server.
+// Anything else is refused: with Elasticsearch, a filter on any indexed field (an owner's email address, for one)
+// could be used to work that field out one character at a time.
+var (
+	filterFields = map[string]bool{"key": true, "title": true, "userId": true, "forkedFrom": true, "encrypted": true,
+		"type": true, "visibility": true, "storageType": true, "folder": true, "createdAt": true, "updatedAt": true,
+		"expireAt": true}
+	sortFields      = map[string]bool{"createdAt": true, "updatedAt": true, "expireAt": true, "title": true, "engagementScore": true, "starCount": true}
+	filterOperators = map[string]bool{"$eq": true, "$ne": true, "$null": true, "$notNull": true, "$gt": true, "$gte": true, "$lt": true, "$lte": true}
+)
+
+func checkSort(sort string) error {
+	for _, f := range strings.Split(sort, ",") {
+		name := strings.TrimSpace(strings.ReplaceAll(f, "+", ""))
+		if !sortFields[name] {
+			return httpx.Errorf(400, "Can't sort by \"%s\"", name)
+		}
+	}
+	return nil
+}
+
+func checkFilters(filters any) error {
+	switch f := filters.(type) {
+	case nil:
+		return nil
+	case []any:
+		for _, v := range f {
+			if err := checkFilters(v); err != nil {
+				return err
+			}
+		}
+		return nil
+	case map[string]any:
+		for _, key := range store.SortedKeys(f) {
+			value := f[key]
+			if key == "$and" || key == "$or" {
+				if err := checkFilters(store.ArrayLike(value)); err != nil {
+					return err
+				}
+				continue
+			}
+			if !filterFields[key] {
+				return httpx.Errorf(400, "Can't filter by \"%s\"", key)
+			}
+			switch v := value.(type) {
+			case map[string]any:
+				for _, op := range store.SortedKeys(v) {
+					if !filterOperators[op] {
+						return httpx.Errorf(400, "Unknown filter operator \"%s\"", op)
+					}
+				}
+			case []any:
+				return httpx.Errorf(400, "Invalid filter for \"%s\"", key)
+			}
+		}
+		return nil
+	default:
+		return httpx.Errorf(400, "Invalid filters")
+	}
 }
 
 // CheckPageParams refuses a page or page_limit that isn't a whole number of at least 1 with 400, as the Java

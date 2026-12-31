@@ -60,6 +60,11 @@ var schema = []table{
 		c("lease_token", "varchar(64)"),
 		c("last_error", "varchar(2048)"),
 	), dates())},
+	// A deleted paste whose removal from Elasticsearch failed, kept until a retry removes the search copy
+	{name: "elastic_pending_deletes", pk: "id", columns: cols(one(
+		autoID("id"),
+		c("paste_id", "int"),
+	), dates())},
 	{name: "folder", pk: "id", columns: cols(one(
 		autoID("id"),
 		c("key", "varchar(8)"),

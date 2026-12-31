@@ -67,6 +67,8 @@ func setupElastic(a *app.App, svc *services) {
 	a.CountIndexedPastes = c.Count
 	a.Store.Search = svc.index
 	pastes.SetSearcher(&elastic.Searcher{App: a, C: c})
+	// Failed index and delete calls are retried every minute, so search doesn't keep an old copy
+	a.EveryMinute(svc.index.RetryPending)
 }
 
 func setupMinio(a *app.App, svc *services) {

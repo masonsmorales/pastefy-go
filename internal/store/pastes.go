@@ -215,7 +215,8 @@ func (s *Store) DeletePaste(p *Paste) error {
 			db.Exec("DELETE FROM `pastefy_paste_files` WHERE `id` = ?", f.ID)
 		}
 	}
-	if Deref(p.IndexedInElastic) && s.Search != nil {
+	// Always, not only when marked indexed: a failed reindex leaves the flag false while an old copy is searchable
+	if s.Search != nil {
 		cp := *p
 		s.Async(func() { s.Search.DeletePaste(&cp) })
 	}

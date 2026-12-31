@@ -83,9 +83,19 @@ func do(res *esapi.Response, err error) ([]byte, error) {
 		return nil, err
 	}
 	if res.IsError() {
-		return nil, fmt.Errorf("elasticsearch answered %d: %s", res.StatusCode, truncate(string(body), 500))
+		return nil, &StatusError{Status: res.StatusCode, Body: truncate(string(body), 500)}
 	}
 	return body, nil
+}
+
+// StatusError is an error answer from Elasticsearch.
+type StatusError struct {
+	Status int
+	Body   string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("elasticsearch answered %d: %s", e.Status, e.Body)
 }
 
 func truncate(s string, n int) string {

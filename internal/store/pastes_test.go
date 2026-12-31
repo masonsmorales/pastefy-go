@@ -385,9 +385,12 @@ func TestDeletePasteIntegrations(t *testing.T) {
 	waitFor(t, "S3 and search deletes", func() bool {
 		return objects.count("delete:"+p.Key) == 1 && search.count("delete:"+p.Key) == 1
 	})
-	if objects.count("delete:"+plain.Key) != 0 || search.count("delete:"+plain.Key) != 0 {
-		t.Error("database-stored, unindexed paste removed from S3 or the index")
+	if objects.count("delete:"+plain.Key) != 0 {
+		t.Error("database-stored paste removed from S3")
 	}
+	// The search copy is removed even when the paste isn't marked indexed: a failed reindex leaves the flag false
+	// while an old copy is still searchable
+	waitFor(t, "search delete of the unindexed paste", func() bool { return search.count("delete:"+plain.Key) == 1 })
 	if cache.count("delete:"+p.Key) != 1 || cache.count("delete:"+plain.Key) != 1 {
 		t.Error("cache not cleared on delete")
 	}

@@ -451,3 +451,9 @@ func (q *Query) ApplySort(sortParam string) error {
 	}
 	return nil
 }
+
+// ArrayLike is arrayLike for other packages.
+func ArrayLike(v any) any { return arrayLike(v) }
+
+// SortedKeys returns a map's keys in order.
+func SortedKeys(m map[string]any) []string { return sortedMapKeys(m) }

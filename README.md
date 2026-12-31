@@ -173,7 +173,7 @@ PASTEFY_UPLOAD_MAX_SIZE=10MB   # per file; accepts KB, MB, GB (binary: 1 MB = 1,
 PASTEFY_UPLOAD_DIR=uploads     # where files are stored; /uploads in the Docker image unless you set it
 ```
 
-Files are kept on disk, so mount `PASTEFY_UPLOAD_DIR` on a volume (`docker-compose.yml` does this). They are not stored in MinIO or S3, even when MinIO is configured for pastes.
+Files are kept on disk, so mount `PASTEFY_UPLOAD_DIR` on a volume (`docker-compose.yml` does this). They are not moved to S3, even when optional S3 storage is set up for pastes.
 
 From the API or a script:
 ```bash
@@ -275,7 +275,7 @@ cp .env.example .env
 nano .env
 ./pastefy start
 ```
-`./pastefy --help` lists the other commands (`automigrate`, `admin set-password`, and the Elasticsearch and MinIO tools).
+`./pastefy --help` lists the other commands (`automigrate`, `admin set-password`, and the Elasticsearch and S3 storage tools).
 Using intelliJ? Look at [Develop](#Develop)
 
 ## Configuration
@@ -398,13 +398,13 @@ The three `HTTP_SERVER_MIN_*` variables set how many requests the server handles
 | `REDIS_POOL_TIME_BETWEEN_EVICTION_MILLIS` | `30000` | a whole number; checked but ignored |
 | `REDIS_POOL_MIN_EVICTABLE_IDLE_TIME_MILLIS` | `60000` | a whole number |
 | `REDIS_POOL_TIMEOUT` | `1000` | a whole number of at least 0 |
-| `MINIO_SERVER` | not set (MinIO off) | endpoint |
+| `MINIO_SERVER` | not set (S3 storage off) | endpoint |
 | `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | not set | credentials |
 | `MINIO_BUCKET` | `pastefy` | bucket name |
 | `MINIO_REGION` | not set | region |
 | `MINIO_POOL` | `50` | a whole number of at least 1 |
-| `MINIO_PASTESIZE_THRESHOLD` | `-1` (every paste goes to MinIO) | a whole number of at least -1 |
-| `SERVER_BUCKET` | not set | bucket name used for older MinIO pastes that don't record one |
+| `MINIO_PASTESIZE_THRESHOLD` | `-1` (every paste goes to S3) | a whole number of at least -1 |
+| `SERVER_BUCKET` | not set | bucket name used for older S3 pastes that don't record one |
 
 **AI**
 

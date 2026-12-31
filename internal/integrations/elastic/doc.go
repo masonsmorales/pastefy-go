@@ -74,12 +74,12 @@ type Doc struct {
 	User            *DocUser `json:"user,omitempty"`
 }
 
-// DocUser is the paste owner inside a Doc (the Java ElasticUser).
+// DocUser is the paste owner inside a Doc (the Java ElasticUser). Email addresses are no longer indexed; documents
+// indexed earlier still carry eMail, which is ignored when read.
 type DocUser struct {
 	ID           string  `json:"id,omitempty"`
 	Name         *string `json:"name,omitempty"`
 	UniqueName   *string `json:"uniqueName,omitempty"`
-	EMail        *string `json:"eMail,omitempty"`
 	Avatar       *string `json:"avatar,omitempty"`
 	AuthID       *string `json:"authId,omitempty"`
 	AuthProvider *string `json:"authProvider,omitempty"`
@@ -95,7 +95,7 @@ func NewDocUser(u *store.User) *DocUser {
 	}
 	created, updated := u.CreatedAt, u.UpdatedAt
 	return &DocUser{
-		ID: u.ID, Name: u.Name, UniqueName: u.UniqueName, EMail: u.Email, Avatar: u.Avatar, AuthID: u.AuthID,
+		ID: u.ID, Name: u.Name, UniqueName: u.UniqueName, Avatar: u.Avatar, AuthID: u.AuthID,
 		AuthProvider: u.AuthProvider, Type: store.Ptr(u.UserType()),
 		CreatedAt: &Millis{created}, UpdatedAt: &Millis{updated},
 	}

@@ -344,7 +344,7 @@ func TestModelsMatchSchema(t *testing.T) {
 		"password_reset_codes": PasswordResetCode{}, "paste_ai_info": PasteAIInfo{}, "paste_comments": PasteComment{},
 		"paste_files": PasteFile{}, "paste_stars": PasteStar{}, "paste_tags": PasteTag{}, "pastes": Paste{},
 		"public_paste_engagements": PublicPasteEngagement{}, "shared_pastes": SharedPaste{}, "tag_listing": TagListing{},
-		"users": User{},
+		"users": User{}, "elastic_pending_deletes": ElasticPendingDelete{},
 	}
 	if len(models) != len(schema) {
 		t.Errorf("%d models for %d tables", len(models), len(schema))

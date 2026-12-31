@@ -1,8 +1,10 @@
 package elastic
 
 import (
+	"errors"
 	"log"
 	"strconv"
+	"time"
 
 	"github.com/masonsmorales/pastefy-go/internal/store"
 )
@@ -13,13 +15,18 @@ type Index struct {
 	Store *store.Store
 }
 
-// StorePaste indexes the whole paste and marks it as indexed in the database.
+// StorePaste indexes the whole paste. Only a successful index marks it as indexed, and only while it's still the
+// version that was indexed, so a failed or out-of-date index is left for RetryPending.
 func (x *Index) StorePaste(p *store.Paste) {
 	if err := x.storeDoc(p); err != nil {
-		log.Printf("ELASTIC: indexing paste %d failed: %v", p.ID, err)
+		log.Printf("ELASTIC: indexing paste %d failed, will retry: %v", p.ID, err)
 		return
 	}
-	if _, err := x.Store.DB.Exec("UPDATE `pastefy_pastes` SET `indexed_in_elastic` = ? WHERE `id` = ?", true, p.ID); err != nil {
+	q, args := "UPDATE `pastefy_pastes` SET `indexed_in_elastic` = ? WHERE `id` = ?", []any{true, p.ID}
+	if p.Version != nil {
+		q, args = q+" AND `version` = ?", append(args, *p.Version)
+	}
+	if _, err := x.Store.DB.Exec(q, args...); err != nil {
 		log.Printf("ELASTIC: marking paste %d as indexed failed: %v", p.ID, err)
 	}
 	log.Printf("Storing to elastic done %d", p.ID)
@@ -34,13 +41,50 @@ func (x *Index) storeDoc(p *store.Paste) error {
 	return err
 }
 
-// DeletePaste removes the paste from the index.
+// DeletePaste removes the paste from the index. A failure is kept in pastefy_elastic_pending_deletes and retried,
+// since the paste row is gone by then.
 func (x *Index) DeletePaste(p *store.Paste) {
+	if x.removeFromIndex(p.ID) {
+		return
+	}
+	now := store.Now()
+	if _, err := x.Store.DB.Exec("INSERT INTO `pastefy_elastic_pending_deletes` (`paste_id`, `created_at`, `updated_at`) VALUES (?, ?, ?)",
+		p.ID, now, now); err != nil {
+		log.Printf("ELASTIC: keeping paste %d for a later removal failed: %v", p.ID, err)
+	}
+}
+
+func (x *Index) removeFromIndex(id int) bool {
 	ctx, cancel := timeout()
 	defer cancel()
 	es := x.C.es
-	if _, err := do(es.Delete(PastesIndex, strconv.Itoa(p.ID), es.Delete.WithContext(ctx))); err != nil {
-		log.Printf("ELASTIC: removing paste %d failed: %v", p.ID, err)
+	_, err := do(es.Delete(PastesIndex, strconv.Itoa(id), es.Delete.WithContext(ctx)))
+	var se *StatusError
+	if err == nil || (errors.As(err, &se) && se.Status == 404) {
+		return true // not in the index is what a delete wants
+	}
+	log.Printf("ELASTIC: removing paste %d failed, will retry: %v", id, err)
+	return false
+}
+
+// RetryPending runs every minute: it retries failed removals, then indexes pastes that changed but aren't marked
+// indexed (a failed index, or one still waiting). Pastes changed in the last minute are left to their own index call.
+func (x *Index) RetryPending() {
+	var pending []struct {
+		ID      int `db:"id"`
+		PasteID int `db:"paste_id"`
+	}
+	if err := x.Store.DB.Select(&pending, "SELECT `id`, `paste_id` FROM `pastefy_elastic_pending_deletes` ORDER BY `id` LIMIT 500"); err != nil {
+		log.Printf("ELASTIC: reading pending removals failed: %v", err)
+	}
+	for _, d := range pending {
+		if x.removeFromIndex(d.PasteID) {
+			x.Store.DB.Exec("DELETE FROM `pastefy_elastic_pending_deletes` WHERE `id` = ?", d.ID)
+		}
+	}
+	cutoff := store.Now().Add(-time.Minute)
+	for _, p := range x.Store.Pastes("WHERE (`indexed_in_elastic` = ? OR `indexed_in_elastic` IS NULL) AND `updated_at` < ? ORDER BY `id` LIMIT 200", false, cutoff) {
+		x.StorePaste(p)
 	}
 }
 

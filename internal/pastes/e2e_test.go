@@ -859,3 +859,27 @@ func TestE2ELoginRequiredHidesListsAndPreviews(t *testing.T) {
 	}
 	expect(t, "open preview", strings.Contains(string(open.do("GET", "/"+op, "", nil).body), "<title>plan</title>"), true)
 }
+
+// TestE2ETagPageListsOnlyThatTag checks the two lists a tag page shows (trending and latest) without
+// Elasticsearch, with the web app's own parameters: only pastes with that tag come back.
+func TestE2ETagPageListsOnlyThatTag(t *testing.T) {
+	ts := newTestServer(t)
+	u := ts.user("alice", store.UserTypeUser)
+	shell := ts.create(u, map[string]any{"title": "s", "content": "x", "visibility": "PUBLIC", "tags": []string{"lang-shell"}})
+	ts.create(u, map[string]any{"title": "o", "content": "y", "visibility": "PUBLIC", "tags": []string{"other"}})
+	ts.create(u, map[string]any{"title": "n", "content": "z", "visibility": "PUBLIC"})
+	keys := func(path string) []string {
+		var list []map[string]any
+		r := ts.do("GET", path, "", nil)
+		if err := json.Unmarshal(r.body, &list); err != nil {
+			t.Fatalf("%s: %s", path, r.body)
+		}
+		out := []string{}
+		for _, p := range list {
+			out = append(out, p["id"].(string))
+		}
+		return out
+	}
+	expect(t, "trending on the tag page", keys("/api/v2/public-pastes/trending?filter_tags=lang-shell&shorten_content=true&trending=true"), []string{shell})
+	expect(t, "latest on the tag page", keys("/api/v2/public-pastes/latest?filter_tags=lang-shell"), []string{shell})
+}

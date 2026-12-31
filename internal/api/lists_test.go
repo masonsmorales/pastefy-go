@@ -565,13 +565,15 @@ func TestAdminPastesStorageFilter(t *testing.T) {
 		want        []string
 	}{
 		{"storageType", "filters=" + filter, []string{"s3000001"}},
-		{"storage_type column name", "filters=" + url.QueryEscape(`{"storage_type":"DATABASE"}`), []string{"db000001"}},
+		{"storageType DATABASE", "filters=" + url.QueryEscape(`{"storageType":"DATABASE"}`), []string{"db000001"}},
 	} {
 		got := ids(t, ts.expectStatus("GET", "/api/v2/paste?"+tt.query, "admin", "", 200))
 		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
 		}
 	}
+	// Column names aren't list fields (as in the Java server, only the API names are accepted)
+	ts.expectStatus("GET", "/api/v2/paste?filters="+url.QueryEscape(`{"storage_type":"DATABASE"}`), "admin", "", 400)
 
 	ts.savePaste("bpriv002", "bob00001", store.VisibilityPrivate, 3)
 	ts.star("alice001", "bpriv002")
@@ -613,5 +615,36 @@ func TestLoginRequiredHidesPublicLists(t *testing.T) {
 func TestHugeFilterIndexIsHarmless(t *testing.T) {
 	ts := newTestServerWith(t, func(a *app.App) { pastes.Register(a) })
 	ts.expectStatus("GET", "/api/v2/public-pastes?filter[$or][4000000000][title]=x", "", "", 200)
-	ts.expectStatus("GET", "/api/v2/public-pastes?filter[title][99999999999999999999]=x", "", "", 200)
+	// A list value for a field is refused, as in the Java server
+	ts.expectStatus("GET", "/api/v2/public-pastes?filter[title][99999999999999999999]=x", "", "", 400)
+}
+
+// TestListFieldAllowlist checks that a paste list accepts filters and sorts only on the Java server's fixed list of
+// paste fields, and refuses any other field (such as the owner's email in the search index) with 400.
+func TestListFieldAllowlist(t *testing.T) {
+	ts := newTestServerWith(t, func(a *app.App) { pastes.Register(a) })
+	q := func(s string) string { return url.QueryEscape(s) }
+	for _, tt := range []struct {
+		query, message string
+	}{
+		{"sort=user.eMail", `Can't sort by "user.eMail"`},
+		{"sort=createdAt,id", `Can't sort by "id"`},
+		{"sort=", `Can't sort by ""`},
+		{"filters=" + q(`{"user.eMail":{"$gt":"a"}}`), `Can't filter by "user.eMail"`},
+		{"filters=" + q(`{"$or":[{"title":"x"},{"user.authId":"y"}]}`), `Can't filter by "user.authId"`},
+		{"filter[starredBy]=alice001", `Can't filter by "starredBy"`},
+		{"filters=" + q(`{"title":{"$regex":"x"}}`), `Unknown filter operator "$regex"`},
+		{"filters=" + q(`{"title":["a","b"]}`), `Invalid filter for "title"`},
+		{"filters=" + q(`{"$and":["x"]}`), "Invalid filters"},
+	} {
+		v := ts.expectStatus("GET", "/api/v2/public-pastes?"+tt.query, "", "", 400)
+		if got := field(v, "message"); got != tt.message {
+			t.Errorf("%s: message %v, want %q", tt.query, got, tt.message)
+		}
+	}
+	for _, query := range []string{"sort=%2Btitle", "sort=engagementScore,updatedAt,expireAt",
+		"filters=" + q(`{"$and":[{"folder":{"$null":true}},{"encrypted":"false"},{"type":"PASTE"}]}`),
+		"filter[userId]=alice001", "filters=" + q(`{"createdAt":{"$gt":"2020-01-01 00:00:00"}}`)} {
+		ts.expectStatus("GET", "/api/v2/public-pastes?"+query, "", "", 200)
+	}
 }

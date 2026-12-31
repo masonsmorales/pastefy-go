@@ -48,7 +48,6 @@ func PasteMapping() map[string]any {
 				"avatar":       typed("text"),
 				"name":         textWithKeyword(),
 				"uniqueName":   textWithKeyword(),
-				"eMail":        textWithKeyword(),
 				"createdAt":    typed("date"),
 				"updatedAt":    typed("date"),
 			},
