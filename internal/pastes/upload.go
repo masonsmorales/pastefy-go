@@ -341,6 +341,10 @@ func upload(a *app.App) httpx.Handler {
 			return nil, err
 		}
 		p.Visibility = &v
+		// Only the owner can open a private file, so a file with no owner can't be private
+		if c.User == nil && v == store.VisibilityPrivate {
+			return nil, httpx.Errorf(400, "Sign in to upload a private file, or choose Unlisted to share it by link")
+		}
 		if c.User != nil {
 			p.UserID = store.Ptr(c.User.ID)
 			if folderKey != nil && strings.TrimSpace(*folderKey) != "" {
@@ -350,7 +354,7 @@ func upload(a *app.App) httpx.Handler {
 			}
 		}
 		if expireAt != nil && strings.TrimSpace(*expireAt) != "" {
-			if err := setExpireAt(p, *expireAt); err != nil {
+			if err := setExpireAt(a, p, *expireAt); err != nil {
 				return nil, err
 			}
 		}
@@ -447,17 +451,18 @@ func receiveFile(a *app.App, part *multipart.Part) (*uploadedFile, error) {
 	return f, nil
 }
 
-// fileDownload is GET /api/v2/paste/{id}/file.
+// fileDownload is GET /api/v2/paste/{id}/file. A key without pastes:read reads like a signed-out visitor.
 func fileDownload(a *app.App) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
+		user := pasteReader(c)
 		p := a.Store.PasteByKey(c.Param("id"))
 		if p == nil || !p.IsFile() {
 			return nil, httpx.NotFound()
 		}
-		if p.IsPrivate() && !p.OwnedBy(c.User) {
+		if p.IsPrivate() && !p.OwnedBy(user) {
 			return nil, httpx.PastePrivate()
 		}
-		if p.IsPublic() && !p.OwnedBy(c.User) {
+		if p.IsPublic() && !p.OwnedBy(user) {
 			addInterest(a, p, 1)
 		}
 		return sendFile(a, c, p, strings.EqualFold(c.Query("inline"), "true"))

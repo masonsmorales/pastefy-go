@@ -305,7 +305,8 @@ func TestE2EPastes(t *testing.T) {
 	expect(t, "raw private owner", string(ts.do("GET", "/"+priv+"/raw", u1, nil).body), "secret")
 	multi := ts.create("", map[string]any{"type": "MULTI_PASTE", "content": `[{"name":"a.txt","contents":"AAA"},{"name":"b.txt","contents":"BBB"}]`})
 	expect(t, "raw part", string(ts.do("GET", "/"+multi+"/raw?part=b.txt", "", nil).body), "BBB")
-	expect(t, "raw unknown part", ts.do("GET", "/"+multi+"/raw?part=c.txt", "", nil).status, 500)
+	r = ts.do("GET", "/"+multi+"/raw?part=c.txt", "", nil)
+	expect(t, "raw unknown part", sp(r.status, string(r.body)), "404 404 - Part not found")
 
 	// Edit
 	expect(t, "signed-out edit", ts.do("PUT", "/api/v2/paste/"+pid, "", map[string]any{"title": "x"}).status, 401)

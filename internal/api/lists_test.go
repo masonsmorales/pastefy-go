@@ -65,19 +65,21 @@ func TestPageParam(t *testing.T) {
 		{"", 0, false},
 		{"page=1", 0, false},
 		{"page=3", 2, false},
-		{"page=0", 0, false},
-		{"page=-4", 0, false},
+		{"page=" + q(" 2 "), 1, false},
+		{"page=", 0, false}, // blank is the first page, as in the Java server
+		{"page=0", 0, true},
+		{"page=-4", 0, true},
 		{"page=abc", 0, true},
-		{"page=", 0, true},
 		{"page=1.5", 0, true},
+		{"page=99999999999", 0, true},
 	}
 	for _, c := range cases {
 		ctx := &httpx.Ctx{W: httptest.NewRecorder(), R: httptest.NewRequest("GET", "/x?"+c.query, nil)}
 		got, err := pageParam(ctx)
 		if c.wantErr {
 			he, ok := err.(*httpx.Error)
-			if !ok || he.Status != 400 || he.Name != "ValidationException" {
-				t.Errorf("%q: got %d, %v; want a 400 ValidationException", c.query, got, err)
+			if !ok || he.Status != 400 || he.Name != "HTTPException" || he.Message != "'page' must be a whole number of at least 1" {
+				t.Errorf("%q: got %d, %v; want a 400 HTTPException", c.query, got, err)
 			}
 			continue
 		}
@@ -150,7 +152,6 @@ func TestUserPastes(t *testing.T) {
 		{"page_limit", "?page_limit=2", []string{"along001", "apriv001"}},
 		{"second page", "?page_limit=2&page=2", []string{"aunl0001", "apub0001"}},
 		{"page past the end", "?page_limit=2&page=9", []string{}},
-		{"page 0 is the first page", "?page_limit=1&page=0", []string{"along001"}},
 		{"ascending sort", "?sort=" + q("+createdAt"), []string{"apub0001", "aunl0001", "apriv001", "along001"}},
 		{"filter by visibility", "?filter[visibility]=PRIVATE", []string{"apriv001"}},
 		{"a filter can't widen the list to other users", "?filter[userId]=bob00001", []string{}},
@@ -394,7 +395,8 @@ func TestFolderPrivatePastesOwnerOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for key, want := range map[string]int{"alice": 3, "bob": 2, "admin": 2, "": 2} {
+	// Unlisted pastes are listed only to the owner and admins; anyone else needs the paste's own link
+	for key, want := range map[string]int{"alice": 3, "bob": 1, "admin": 2, "": 1} {
 		v := ts.expectStatus("GET", "/api/v2/folder/"+id, key, "", 200)
 		if n := len(field(v, "pastes").([]any)); n != want {
 			t.Errorf("%q sees %d pastes, want %d", key, n, want)

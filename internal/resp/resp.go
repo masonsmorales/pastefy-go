@@ -124,7 +124,7 @@ func NewPaste(a *app.App, p *store.Paste, currentUser *store.User, fetchStar, fe
 		ExpireAt:   timefmt.ISOPtr(p.ExpireAt),
 		Encrypted:  p.IsEncrypted(),
 		UserID:     p.UserID,
-		ForkedFrom: p.ForkedFrom,
+		ForkedFrom: VisibleOriginal(a, p.ForkedFrom, currentUser),
 		Visibility: store.Ptr(p.GetVisibility()),
 		Folder:     p.Folder,
 		Type:       p.Type,
@@ -157,6 +157,23 @@ func NewPaste(a *app.App, p *store.Paste, currentUser *store.User, fetchStar, fe
 	return r
 }
 
+// VisibleOriginal is the key of the paste a fork was made from, when the viewer may know it: a fork of an Unlisted
+// or Private paste would otherwise hand anyone the original's link. It is given when the original is Public, and to
+// the original's owner and admins; nil otherwise, and when the original is gone.
+func VisibleOriginal(a *app.App, originalKey *string, viewer *store.User) *string {
+	if originalKey == nil {
+		return nil
+	}
+	original := a.Store.PasteByKey(*originalKey)
+	if original == nil {
+		return nil
+	}
+	if original.IsPublic() || viewer.IsAdmin() || original.OwnedBy(viewer) {
+		return originalKey
+	}
+	return nil
+}
+
 // ShortenContent cuts content longer than 303 characters to its first 300 and "...".
 func (r *Paste) ShortenContent() *Paste {
 	if r.Content != nil && utf8.RuneCountInString(*r.Content) > 303 {
@@ -169,7 +186,12 @@ func (r *Paste) ShortenContent() *Paste {
 // PasteFor builds a paste response for a request: shorten_content=true shortens the content and
 // with_ai_analysis=true adds the AI summary. fetchStar and fetchUser are as for NewPaste.
 func PasteFor(a *app.App, c *httpx.Ctx, p *store.Paste, fetchStar, fetchUser bool) *Paste {
-	r := NewPaste(a, p, c.User, fetchStar, fetchUser)
+	return PasteForViewer(a, c, p, c.User, fetchStar, fetchUser)
+}
+
+// PasteForViewer is PasteFor with the viewer given (for example nil for a key that reads like a signed-out visitor).
+func PasteForViewer(a *app.App, c *httpx.Ctx, p *store.Paste, viewer *store.User, fetchStar, fetchUser bool) *Paste {
+	r := NewPaste(a, p, viewer, fetchStar, fetchUser)
 	if strings.EqualFold(c.Query("shorten_content"), "true") {
 		r.ShortenContent()
 	}
@@ -212,6 +234,12 @@ func (r Folder) MarshalJSON() ([]byte, error) {
 // NewFolder builds a folder response. With fetchChildren, children (and with fetchSubChildren their children) are
 // added; with fetchPastes the pastes too (private ones only when showPrivate).
 func NewFolder(a *app.App, f *store.Folder, fetchChildren, fetchSubChildren, fetchPastes, showPrivate bool) *Folder {
+	return NewFolderFor(a, f, fetchChildren, fetchSubChildren, fetchPastes, showPrivate, true)
+}
+
+// NewFolderFor is NewFolder with showUnlisted: false for visitors other than the folder's owner and admins, who see
+// only the Public pastes in it (an Unlisted paste is only for people who have its link).
+func NewFolderFor(a *app.App, f *store.Folder, fetchChildren, fetchSubChildren, fetchPastes, showPrivate, showUnlisted bool) *Folder {
 	if f == nil {
 		return &Folder{}
 	}
@@ -220,11 +248,11 @@ func NewFolder(a *app.App, f *store.Folder, fetchChildren, fetchSubChildren, fet
 	if fetchChildren {
 		r.Children = []*Folder{}
 		for _, child := range a.Store.ChildFolders(f) {
-			r.Children = append(r.Children, NewFolder(a, child, fetchSubChildren, fetchSubChildren, fetchPastes, showPrivate))
+			r.Children = append(r.Children, NewFolderFor(a, child, fetchSubChildren, fetchSubChildren, fetchPastes, showPrivate, showUnlisted))
 		}
 		if fetchPastes {
 			r.Pastes = []*Paste{}
-			for _, p := range a.Store.FolderPastes(f, showPrivate) {
+			for _, p := range a.Store.FolderPastesFor(f, showPrivate, showUnlisted) {
 				r.Pastes = append(r.Pastes, NewPaste(a, p, nil, false, false))
 			}
 		}

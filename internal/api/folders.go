@@ -56,7 +56,7 @@ func (h *handlers) folders(c *httpx.Ctx) (any, error) {
 	if err := h.userIDFilter(c, q, "folder"); err != nil {
 		return nil, err
 	}
-	limit, offset, err := h.a.Pagination(c)
+	limit, offset, err := h.pagination(c)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,8 @@ func (h *handlers) folders(c *httpx.Ctx) (any, error) {
 }
 
 // folder is GET /api/v2/folder/{id}: the folder with its sub-folders (hide_children leaves out their children)
-// and pastes. Private pastes are shown only to the folder's owner.
+// and pastes. Private pastes are shown only to the folder's owner, and Unlisted ones only to the owner and admins:
+// anyone else sees only the Public pastes in it.
 func (h *handlers) folder(c *httpx.Ctx) (any, error) {
 	if err := permit(c, "folders:read"); err != nil {
 		return nil, err
@@ -88,7 +89,7 @@ func (h *handlers) folder(c *httpx.Ctx) (any, error) {
 		return nil, httpx.NotFound()
 	}
 	owner := c.User != nil && c.User.ID == store.Deref(f.UserID)
-	return wrapFolder(resp.NewFolder(h.a, f, true, !c.QueryHas("hide_children"), true, owner)), nil
+	return wrapFolder(resp.NewFolderFor(h.a, f, true, !c.QueryHas("hide_children"), true, owner, owner || c.User.IsAdmin())), nil
 }
 
 // deleteFolder is DELETE /api/v2/folder/{id}: the owner or an admin removes the folder with its sub-folders and

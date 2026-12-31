@@ -62,6 +62,11 @@ func (s *Store) DeleteUser(u *User) error {
 	for _, p := range s.Pastes("WHERE `user_id` = ?", u.ID) {
 		s.DeletePaste(p)
 	}
+	// DeleteFolder takes other people's pastes (filed here by an admin) out of the folder instead of leaving them
+	// pointing at a folder that no longer exists; it also deletes subfolders
+	for _, f := range s.RootFolders(u.ID) {
+		s.DeleteFolder(f)
+	}
 	s.DB.Exec("DELETE FROM `pastefy_folder` WHERE `user_id` = ?", u.ID)
 	s.DB.Exec("DELETE FROM `pastefy_auth_keys` WHERE `user_id` = ?", u.ID)
 	s.DB.Exec("DELETE FROM `pastefy_notification` WHERE `user_id` = ?", u.ID)

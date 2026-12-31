@@ -79,6 +79,9 @@ func create(a *app.App) httpx.Handler {
 			Title: store.Ptr(""), Encrypted: store.Ptr(false), Visibility: store.Ptr(store.VisibilityPublic),
 			Type: store.Ptr(store.PasteTypePaste), AI: store.Ptr(false),
 		}
+		if checkRequestBody(a, c) {
+			return nil, nil
+		}
 		if err := c.Bind(&req); err != nil {
 			return nil, err
 		}
@@ -101,11 +104,18 @@ func create(a *app.App) httpx.Handler {
 				}
 			}
 		}
+		if err := checkPasteSize(a, *req.Content); err != nil {
+			return nil, err
+		}
 		p.Title = req.Title
 		p.SetContent(*req.Content)
 		encrypted := store.Deref(req.Encrypted)
 		p.Encrypted = store.Ptr(encrypted)
 		p.Type = req.Type
+		// Only the owner can open a private paste, so a paste with no owner can't be private
+		if c.User == nil && store.Deref(req.Visibility) == store.VisibilityPrivate {
+			return nil, httpx.Errorf(400, "Sign in to make a private paste, or choose Unlisted to share it by link")
+		}
 		p.Visibility = req.Visibility
 
 		if req.ForkedFrom != nil {
@@ -118,7 +128,7 @@ func create(a *app.App) httpx.Handler {
 		}
 		// Shorter values were ignored by the Java server rather than refused
 		if req.ExpireAt != nil && javaLen(*req.ExpireAt) >= 16 {
-			if err := setExpireAt(p, *req.ExpireAt); err != nil {
+			if err := setExpireAt(a, p, *req.ExpireAt); err != nil {
 				return nil, err
 			}
 		}
@@ -207,6 +217,9 @@ func list(a *app.App) httpx.Handler {
 func edit(a *app.App) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
 		var req editRequest
+		if checkRequestBody(a, c) {
+			return nil, nil
+		}
 		if err := c.Bind(&req); err != nil {
 			return nil, err
 		}
@@ -234,6 +247,9 @@ func edit(a *app.App) httpx.Handler {
 			p.Title = req.Title
 		}
 		if req.Content != nil {
+			if err := checkPasteSize(a, *req.Content); err != nil {
+				return nil, err
+			}
 			p.SetContent(*req.Content)
 		}
 		if req.Folder != nil && *req.Folder != store.Deref(p.Folder) {
@@ -266,8 +282,11 @@ func edit(a *app.App) httpx.Handler {
 			}
 			p.Visibility = req.Visibility
 		}
-		if req.ExpireAt != nil && javaLen(*req.ExpireAt) >= 16 {
-			if err := setExpireAt(p, *req.ExpireAt); err != nil {
+		if req.ExpireAt != nil && javaBlank(*req.ExpireAt) {
+			// "" removes the expiry; leaving the field out keeps it
+			p.ExpireAt = nil
+		} else if req.ExpireAt != nil && javaLen(*req.ExpireAt) >= 16 {
+			if err := setExpireAt(a, p, *req.ExpireAt); err != nil {
 				return nil, err
 			}
 		}
@@ -287,6 +306,8 @@ func edit(a *app.App) httpx.Handler {
 			for _, t := range current {
 				if !contains(wanted, t) {
 					a.DB.Exec("DELETE FROM `pastefy_paste_tags` WHERE `paste` = ? AND `tag` = ?", p.Key, t)
+					// Keep the tag's paste count right now that this paste no longer has it
+					a.Store.UpdateTagCount(t)
 				}
 			}
 		}
@@ -297,28 +318,29 @@ func edit(a *app.App) httpx.Handler {
 	}
 }
 
-// get is GET /api/v2/paste/{id}.
+// get is GET /api/v2/paste/{id}. A key without pastes:read reads like a signed-out visitor.
 func get(a *app.App) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
-		p, err := accessiblePaste(a, c.Param("id"), c.User)
+		user := pasteReader(c)
+		p, err := accessiblePaste(a, c.Param("id"), user)
 		if err != nil {
 			return nil, err
 		}
 		fromFrontend := strings.EqualFold(c.Query("from_frontend"), "true")
-		if p.IsPublic() && !p.OwnedBy(c.User) {
+		if p.IsPublic() && !p.OwnedBy(user) {
 			score := 2
 			if fromFrontend {
 				score = 4
-				if c.User == nil {
+				if user == nil {
 					score = 5
 				}
 			}
 			addInterest(a, p, score)
 		}
 		if a.Analytics != nil && fromFrontend {
-			a.Analytics.Track(c, p, c.User, app.VisitPage)
+			a.Analytics.Track(c, p, user, app.VisitPage)
 		}
-		return resp.PasteFor(a, c, p, true, true), nil
+		return resp.PasteForViewer(a, c, p, user, true, true), nil
 	}
 }
 
@@ -377,6 +399,9 @@ func CleanTags(raw []*string) []string {
 func setTags(a *app.App) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
 		var req setTagsRequest
+		if checkRequestBody(a, c) {
+			return nil, nil
+		}
 		if err := c.Bind(&req); err != nil {
 			return nil, err
 		}

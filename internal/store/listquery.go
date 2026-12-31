@@ -333,33 +333,39 @@ type ListParams struct {
 	Filters   map[string]any
 }
 
+// PositiveInt reads a positive whole-number query parameter, as the Java server's RequestHelper.positiveInt: a
+// missing or blank value gives fallback; anything else that isn't a whole number of at least 1 is an error whose
+// message is meant for the client (the API answers it with 400).
+func PositiveInt(values url.Values, name string, fallback int) (int, error) {
+	raw := values.Get(name)
+	if strings.TrimSpace(raw) == "" {
+		return fallback, nil
+	}
+	// 32 bits, as Java's int: a larger number is refused like any other bad value
+	n, err := strconv.ParseInt(strings.TrimFunc(raw, func(r rune) bool { return r <= ' ' }), 10, 32)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("'%s' must be a whole number of at least 1", name)
+	}
+	return int(n), nil
+}
+
 // ParseListParams reads list parameters from a query string, as the Java server did: page (default 1), page_limit
 // (default and maximum PASTEFY_PAGINATION_PAGE_LIMIT), search, sort, and either filters (a JSON object) or
-// filter[field]=value pairs (an AND group).
+// filter[field]=value pairs (an AND group). A page or page_limit that isn't a whole number of at least 1 is an error.
 func ParseListParams(values url.Values, configLimit int, limitConfigured bool, defaultSort string) (ListParams, error) {
 	p := ListParams{Page: 1, PageLimit: configLimit, Sort: defaultSort, Filters: map[string]any{}}
-	if v := values.Get("page"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return p, fmt.Errorf("page: %w", err)
-		}
-		p.Page = n
+	var err error
+	if p.Page, err = PositiveInt(values, "page", 1); err != nil {
+		return p, err
 	}
-	if v := values.Get("page_limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return p, fmt.Errorf("page_limit: %w", err)
-		}
-		p.PageLimit = n
+	if p.PageLimit, err = PositiveInt(values, "page_limit", configLimit); err != nil {
+		return p, err
 	}
 	if limitConfigured && p.PageLimit > configLimit {
 		p.PageLimit = configLimit
 	}
 	if p.PageLimit < 1 {
 		p.PageLimit = 1
-	}
-	if p.Page < 1 {
-		p.Page = 1
 	}
 	if values.Has("search") {
 		p.Search = values.Get("search")

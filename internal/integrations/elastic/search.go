@@ -279,6 +279,7 @@ func (c *Client) Search(body map[string]any) ([]*Doc, error) {
 
 // DocResponse builds the list entry for an index document. Like the Java server it has no tags and no "starred"
 // flag, since those aren't read from the database here.
+// forked_from is given only when the original is Public, as for a signed-out visitor.
 func DocResponse(a *app.App, d *Doc) *resp.Paste {
 	r := &resp.Paste{
 		FromIndex:  true,
@@ -289,7 +290,7 @@ func DocResponse(a *app.App, d *Doc) *resp.Paste {
 		Folder:     d.Folder,
 		UserID:     d.UserID,
 		Visibility: d.Visibility,
-		ForkedFrom: d.ForkedFrom,
+		ForkedFrom: resp.VisibleOriginal(a, d.ForkedFrom, nil),
 		Type:       d.Type,
 	}
 	if d.Key != nil {

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/masonsmorales/pastefy-go/internal/httpx"
@@ -52,18 +51,14 @@ func (h *handlers) updateSettings(c *httpx.Ctx) (any, error) {
 // validZone checks a time zone name (the rule lives in timefmt so the log zone uses it too).
 func validZone(zone string) bool { return timefmt.IsValidZone(zone) }
 
-// pageParam reads the 1-based page query parameter of the older lists (10 rows a page) as a 0-based page.
-// The Java server failed with a 500 on a value that isn't a number and with an SQL error on page 0 or less; here
-// the first is a 400 and the second gives the first page.
+// pageParam reads the 1-based page query parameter of the older lists (10 rows a page) as a 0-based page. A value
+// that isn't a whole number of at least 1 is a 400, as in the Java server (a missing or blank one is the first page).
 func pageParam(c *httpx.Ctx) (int, error) {
-	if !c.QueryHas("page") {
-		return 0, nil
-	}
-	n, err := strconv.Atoi(c.Query("page"))
+	n, err := store.PositiveInt(c.QueryValues(), "page", 1)
 	if err != nil {
-		return 0, httpx.Validation("page must be a number")
+		return 0, httpx.Errorf(400, "%s", err.Error())
 	}
-	return max(n-1, 0), nil
+	return n - 1, nil
 }
 
 // userPastesResponse is GET /api/v2/user/overview.

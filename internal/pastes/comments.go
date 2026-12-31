@@ -176,6 +176,9 @@ func commentMarkers(a *app.App) httpx.Handler {
 func createComment(a *app.App) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
 		var req createCommentRequest
+		if checkRequestBody(a, c) {
+			return nil, nil
+		}
 		if err := c.Bind(&req); err != nil {
 			return nil, err
 		}

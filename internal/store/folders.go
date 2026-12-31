@@ -38,6 +38,15 @@ func (s *Store) SaveFolder(f *Folder) error {
 
 // FolderPastes returns the folder's pastes, newest change first. Private pastes are left out unless showPrivate.
 func (s *Store) FolderPastes(f *Folder, showPrivate bool) []*Paste {
+	return s.FolderPastesFor(f, showPrivate, true)
+}
+
+// FolderPastesFor is FolderPastes with showUnlisted: when false (visitors other than the folder's owner and admins)
+// only Public pastes are listed, since an Unlisted paste is only for people who have its link.
+func (s *Store) FolderPastesFor(f *Folder, showPrivate, showUnlisted bool) []*Paste {
+	if !showUnlisted {
+		return s.Pastes("WHERE `folder` = ? AND `visibility` = ? ORDER BY `updated_at` DESC", Deref(f.Key), VisibilityPublic)
+	}
 	if showPrivate {
 		// An admin can file someone else's paste here; its private pastes stay hidden from the folder's owner
 		return s.Pastes("WHERE `folder` = ? AND (`visibility` IS NULL OR `visibility` != ? OR `user_id` = ?) ORDER BY `updated_at` DESC",

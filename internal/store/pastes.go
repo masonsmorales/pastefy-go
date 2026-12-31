@@ -159,7 +159,10 @@ func (s *Store) storeInObjects(p *Paste) {
 func (s *Store) DeletePaste(p *Paste) error {
 	db := s.DB
 	db.Exec("DELETE FROM `pastefy_paste_comments` WHERE `paste` = ?", p.Key)
-	db.Exec("DELETE FROM `pastefy_paste_tags` WHERE `paste` = ?", p.Key)
+	// Keep each tag's paste count right now that this paste no longer has it
+	for _, tag := range s.RemoveAllTags(p) {
+		s.UpdateTagCount(tag)
+	}
 	db.Exec("DELETE FROM `pastefy_public_paste_engagements` WHERE `paste_id` = ?", p.ID)
 	db.Exec("DELETE FROM `pastefy_paste_ai_info` WHERE `paste_id` = ?", p.ID)
 	db.Exec("DELETE FROM `pastefy_background_jobs` WHERE `type` = ? AND `entity_id` = ?", JobTypePasteAIInfo, p.ID)

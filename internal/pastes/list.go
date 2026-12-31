@@ -21,6 +21,9 @@ type ListParams struct {
 
 // ParseListParams reads the paste list parameters; the default sort is createdAt (newest first).
 func ParseListParams(a *app.App, c *httpx.Ctx) (*ListParams, error) {
+	if err := CheckPageParams(c); err != nil {
+		return nil, err
+	}
 	lp, err := a.ListParams(c, "createdAt")
 	if err != nil {
 		return nil, err
@@ -35,6 +38,17 @@ func ParseListParams(a *app.App, c *httpx.Ctx) (*ListParams, error) {
 	}
 	p.ShortenContent = strings.EqualFold(c.Query("shorten_content"), "true")
 	return p, nil
+}
+
+// CheckPageParams refuses a page or page_limit that isn't a whole number of at least 1 with 400, as the Java
+// server does (a missing or blank value is fine).
+func CheckPageParams(c *httpx.Ctx) error {
+	for _, name := range []string{"page", "page_limit"} {
+		if _, err := store.PositiveInt(c.QueryValues(), name, 1); err != nil {
+			return httpx.Errorf(400, "%s", err.Error())
+		}
+	}
+	return nil
 }
 
 // SetFilter sets a top-level filter (field -> value or operator object).

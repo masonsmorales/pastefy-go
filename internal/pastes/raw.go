@@ -9,23 +9,24 @@ import (
 )
 
 // raw is GET /{id}/raw: the paste's text (or one part of a multi-paste with ?part=name), or the uploaded file as a
-// download.
+// download. A key without pastes:read reads like a signed-out visitor.
 func raw(a *app.App) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
+		user := pasteReader(c)
 		p := a.Store.PasteByKey(c.Param("id"))
 		c.SetHeader("Content-Type", "text/plain; charset=utf-8")
 		if p == nil {
 			c.Status(404)
 			return "404 - Paste not found", nil
 		}
-		if p.IsPrivate() && !p.OwnedBy(c.User) {
+		if p.IsPrivate() && !p.OwnedBy(user) {
 			return nil, httpx.PastePrivate()
 		}
 		if p.IsPublic() {
 			addInterest(a, p, 1)
 		}
 		if a.Analytics != nil {
-			a.Analytics.Track(c, p, c.User, app.VisitRaw)
+			a.Analytics.Track(c, p, user, app.VisitRaw)
 		}
 		if p.IsFile() {
 			// Uploaded files are always sent as a download from the raw URL
@@ -41,8 +42,8 @@ func raw(a *app.App) httpx.Handler {
 				}
 			}
 			if found == nil {
-				// The Java server failed here with NoSuchElementException
-				return nil, &httpx.Error{Status: 500, Name: "NoSuchElementException"}
+				c.Status(404)
+				return "404 - Part not found", nil
 			}
 			if contents, ok := found["contents"]; ok && contents != nil {
 				if s, ok := contents.(string); ok {

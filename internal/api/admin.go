@@ -36,7 +36,7 @@ func (h *handlers) adminUsers(c *httpx.Ctx) (any, error) {
 	if err := permit(c, "admin.users:read"); err != nil {
 		return nil, err
 	}
-	limit, offset, err := h.a.Pagination(c)
+	limit, offset, err := h.pagination(c)
 	if err != nil {
 		return nil, err
 	}

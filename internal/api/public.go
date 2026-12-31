@@ -2,6 +2,7 @@ package api
 
 import (
 	"github.com/masonsmorales/pastefy-go/internal/httpx"
+	"github.com/masonsmorales/pastefy-go/internal/pastes"
 	"github.com/masonsmorales/pastefy-go/internal/resp"
 	"github.com/masonsmorales/pastefy-go/internal/store"
 )
@@ -26,7 +27,7 @@ func newTag(t *store.TagListing) *tagJSON {
 
 // tags is GET /api/v2/public/tags: a page of tags, most used first, with search and filter[tag]=value.
 func (h *handlers) tags(c *httpx.Ctx) (any, error) {
-	limit, offset, err := h.a.Pagination(c)
+	limit, offset, err := h.pagination(c)
 	if err != nil {
 		return nil, err
 	}
@@ -60,4 +61,13 @@ func (h *handlers) publicUser(c *httpx.Ctx) (any, error) {
 		return nil, httpx.NotFound()
 	}
 	return resp.NewPublicUser(u), nil
+}
+
+// pagination reads page and page_limit for the lists that page with a plain LIMIT and OFFSET. A value that isn't
+// a whole number of at least 1 is a 400, as in the Java server.
+func (h *handlers) pagination(c *httpx.Ctx) (limit, offset int, err error) {
+	if err := pastes.CheckPageParams(c); err != nil {
+		return 0, 0, err
+	}
+	return h.a.Pagination(c)
 }

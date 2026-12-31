@@ -267,8 +267,12 @@ func TestParseListParamsEdgeCases(t *testing.T) {
 		wantErr   bool
 	}{
 		{"", 50, true, 1, 50, false},
-		{"page=0&page_limit=0", 50, true, 1, 1, false},
-		{"page=-3&page_limit=-1", 50, false, 1, 1, false},
+		{"page=&page_limit=", 50, true, 1, 50, false},
+		{"page=+2&page_limit=" + url.QueryEscape(" 7 "), 50, true, 2, 7, false},
+		{"page=0", 50, true, 0, 0, true},
+		{"page_limit=0", 50, true, 0, 0, true},
+		{"page=-3", 50, false, 0, 0, true},
+		{"page_limit=-1", 50, false, 0, 0, true},
 		{"page_limit=500", 50, false, 1, 500, false}, // not configured: no maximum
 		{"page_limit=500", 50, true, 1, 50, false},
 		{"page=x", 50, true, 0, 0, true},
