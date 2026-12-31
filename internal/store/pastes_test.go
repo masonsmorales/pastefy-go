@@ -529,3 +529,82 @@ func TestAddInterestConcurrent(t *testing.T) {
 		t.Errorf("concurrent AddInterest: got %d engagement rows and score %d, want 1 row and score %d", rows, score, n)
 	}
 }
+
+// TestS3ReadFailureKeepsText checks that saving an S3 paste without new text, while S3 can't be read, keeps the
+// stored text: the failed read used to be uploaded as the paste's new, empty text.
+func TestS3ReadFailureKeepsText(t *testing.T) {
+	s := newSQLiteStore(t)
+	objects := newFakeObjects()
+	s.Objects, s.MinioThreshold = objects, 5
+	p := savePaste(t, s, func(p *Paste) { p.SetContent("long enough text") })
+	waitFor(t, "first upload", func() bool { return s.PasteByKey(p.Key).GetStorageType() == StorageS3 })
+
+	objects.mu2.Lock()
+	objects.fetchErr = errFake
+	objects.mu2.Unlock()
+	again := s.PasteByKey(p.Key)
+	again.Title = Ptr("new title")
+	must(t, s.SavePaste(again))
+	waitFor(t, "the read attempt", func() bool { return objects.count("fetch:"+p.Key) >= 1 })
+	time.Sleep(50 * time.Millisecond)
+
+	if n := objects.count("store:" + p.Key); n != 1 {
+		t.Errorf("uploaded %d times, want only the first upload", n)
+	}
+	objects.mu2.Lock()
+	stored := objects.stored[p.Key]
+	objects.mu2.Unlock()
+	if stored != "long enough text" {
+		t.Errorf("S3 text = %q", stored)
+	}
+	if row := s.PasteByKey(p.Key); row.GetStorageType() != StorageS3 || row.RawContent() != `{"key":"`+p.Key+`"}` {
+		t.Errorf("row = %s %q", row.GetStorageType(), row.RawContent())
+	}
+	if _, err := s.ContentErr(s.PasteByKey(p.Key), false); err == nil {
+		t.Error("ContentErr hid the failed read")
+	}
+}
+
+// gatedObjects holds the upload of a chosen text until released, to make an older upload finish last.
+type gatedObjects struct {
+	*fakeObjects
+	hold    string
+	release chan struct{}
+}
+
+func (g *gatedObjects) Store(p *Paste, content string) (string, error) {
+	if content == g.hold {
+		<-g.release
+	}
+	return g.fakeObjects.Store(p, content)
+}
+
+// TestS3UploadsKeepNewestText checks that when an older upload finishes after a newer save, the paste keeps the
+// newer text in S3 and in its row.
+func TestS3UploadsKeepNewestText(t *testing.T) {
+	s := newSQLiteStore(t)
+	g := &gatedObjects{fakeObjects: newFakeObjects(), hold: "first long text", release: make(chan struct{})}
+	s.Objects, s.MinioThreshold = g, 5
+	p := savePaste(t, s, func(p *Paste) { p.SetContent("first long text") })
+	time.Sleep(50 * time.Millisecond) // the first upload is now waiting
+	second := s.PasteByKey(p.Key)
+	second.SetContent("second long text")
+	must(t, s.SavePaste(second))
+	time.Sleep(50 * time.Millisecond)
+	close(g.release)
+
+	waitFor(t, "the newer upload", func() bool {
+		row := s.PasteByKey(p.Key)
+		return row.GetStorageType() == StorageS3 && g.count("store:"+p.Key) >= 1
+	})
+	time.Sleep(100 * time.Millisecond)
+	g.mu2.Lock()
+	stored := g.stored[p.Key]
+	g.mu2.Unlock()
+	if stored != "second long text" {
+		t.Errorf("S3 text = %q, want the newer text", stored)
+	}
+	if got := s.Content(s.PasteByKey(p.Key), false); got != "second long text" {
+		t.Errorf("paste text = %q, want the newer text", got)
+	}
+}

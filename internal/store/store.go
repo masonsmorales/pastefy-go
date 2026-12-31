@@ -7,6 +7,7 @@ import (
 	"log"
 	"math/big"
 	"runtime/debug"
+	"sync"
 )
 
 // ContentCache is the optional Redis cache for frequently read paste contents.
@@ -62,6 +63,9 @@ type Store struct {
 	MinioThreshold int
 
 	async chan func()
+
+	// objectLocks holds one *sync.Mutex per paste ID, so that a paste's S3 uploads run one at a time
+	objectLocks sync.Map
 }
 
 // New wraps a database. Background work (search index updates, S3 uploads) runs on a pool of workers, as the Java

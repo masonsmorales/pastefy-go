@@ -607,3 +607,11 @@ func TestLoginRequiredHidesPublicLists(t *testing.T) {
 	}
 	open.expectStatus("GET", "/api/v2/folder", "", "", 403)
 }
+
+// TestHugeFilterIndexIsHarmless checks that a filter with a huge array index, which once made the server allocate
+// a huge array and crash, is answered normally for a signed-out visitor.
+func TestHugeFilterIndexIsHarmless(t *testing.T) {
+	ts := newTestServerWith(t, func(a *app.App) { pastes.Register(a) })
+	ts.expectStatus("GET", "/api/v2/public-pastes?filter[$or][4000000000][title]=x", "", "", 200)
+	ts.expectStatus("GET", "/api/v2/public-pastes?filter[title][99999999999999999999]=x", "", "", 200)
+}

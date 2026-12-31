@@ -78,14 +78,24 @@ func (p *Paste) RawContent() string { return Deref(p.Content) }
 
 // Content returns the paste's text. With withCache, reads are counted in Redis and pastes read more than ten times
 // in 30 minutes are served from the cache; S3 pastes are fetched from MinIO.
+// When S3 can't be read, it returns "" for display; code that writes the content back uses ContentErr instead.
 func (s *Store) Content(p *Paste, withCache bool) string {
+	c, _ := s.ContentErr(p, withCache)
+	return c
+}
+
+// ContentErr is Content with the S3 read error, so that a failed read is never saved as the paste's new, empty text.
+func (s *Store) ContentErr(p *Paste, withCache bool) (string, error) {
 	if withCache && s.Cache != nil {
 		s.Cache.IncreaseAccessCount(p)
 		if s.Cache.AccessCount(p) > 10 {
-			s.Cache.SetContent(p, s.Content(p, false))
+			// A failed S3 read isn't cached as empty text
+			if c, err := s.ContentErr(p, false); err == nil {
+				s.Cache.SetContent(p, c)
+			}
 		}
 		if c, ok := s.Cache.Content(p); ok {
-			return c
+			return c, nil
 		}
 	}
 	if s.Objects != nil && p.GetStorageType() == StorageS3 {
@@ -93,13 +103,13 @@ func (s *Store) Content(p *Paste, withCache bool) string {
 			c, err := s.Objects.Fetch(p)
 			if err != nil {
 				log.Printf("reading paste %s from S3 failed: %v", p.Key, err)
-				return ""
+				return "", err
 			}
 			p.cachedContents = &c
 		}
-		return *p.cachedContents
+		return *p.cachedContents, nil
 	}
-	return Deref(p.Content)
+	return Deref(p.Content), nil
 }
 
 // SavePaste inserts or updates a paste: the version goes up, timestamps are set, the search index and the
@@ -143,14 +153,37 @@ func (s *Store) SavePaste(p *Paste) error {
 // UpdatePasteRow writes the paste's columns without the side effects of SavePaste (version, timestamps, index).
 func (s *Store) UpdatePasteRow(p *Paste) error { return s.DB.Update("pastes", p) }
 
+// storeInObjects uploads the saved content of p (a copy taken when it was saved) and points the row at it.
+//
+// Uploads of one paste run one at a time, and an upload for a version that has since been saved again is skipped:
+// two quick saves used to upload in parallel, and when the older upload finished last it put the older text back
+// in S3 and in the row. The row is only pointed at the upload while it still has the version that was uploaded.
+// When an S3 paste is saved without new text, its text is read from S3 first; if that read fails, nothing is
+// uploaded, so a failed read can't replace the text with nothing.
 func (s *Store) storeInObjects(p *Paste) {
-	content := s.Content(p, false)
+	mu, _ := s.objectLocks.LoadOrStore(p.ID, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+
+	var current int
+	if err := s.DB.Get(&current, "SELECT `version` FROM `pastefy_pastes` WHERE `id` = ?", p.ID); err != nil {
+		return // the paste was deleted
+	}
+	if current != Deref(p.Version) {
+		return // a newer save uploads its own text
+	}
+	content, err := s.ContentErr(p, false)
+	if err != nil {
+		log.Printf("paste %s kept its stored text: reading it from S3 failed", p.Key)
+		return
+	}
 	ref, err := s.Objects.Store(p, content)
 	if err != nil {
 		log.Printf("storing paste %s in S3 failed: %v", p.Key, err)
 		return
 	}
-	if _, err := s.DB.Exec("UPDATE `pastefy_pastes` SET `content` = ?, `storage_type` = ? WHERE `id` = ?", ref, StorageS3, p.ID); err != nil {
+	if _, err := s.DB.Exec("UPDATE `pastefy_pastes` SET `content` = ?, `storage_type` = ? WHERE `id` = ? AND `version` = ?",
+		ref, StorageS3, p.ID, current); err != nil {
 		log.Printf("saving the S3 reference of paste %s failed: %v", p.Key, err)
 	}
 }

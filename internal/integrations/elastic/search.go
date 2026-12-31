@@ -7,11 +7,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/masonsmorales/pastefy-go/internal/app"
 	"github.com/masonsmorales/pastefy-go/internal/httpx"
 	"github.com/masonsmorales/pastefy-go/internal/pastes"
 	"github.com/masonsmorales/pastefy-go/internal/resp"
+	"github.com/masonsmorales/pastefy-go/internal/store"
 	"github.com/masonsmorales/pastefy-go/internal/timefmt"
 )
 
@@ -129,6 +131,33 @@ func sortedKeys(m map[string]any) []string {
 	return keys
 }
 
+// searchFields are the index fields a list may filter or sort on. The owner's email, sign-in ID and provider are
+// in the index too, but a filter or sort on them let anyone find which account an email address belongs to, so
+// any field not listed is refused, as the database list refuses unknown fields.
+var searchFields = map[string]bool{
+	"id": true, "key": true, "title": true, "content": true, "userId": true, "forkedFrom": true, "encrypted": true,
+	"folder": true, "type": true, "visibility": true, "expireAt": true, "createdAt": true, "updatedAt": true,
+	"storageType": true, "version": true, "engagementScore": true, "tags": true, "starCount": true, "starredBy": true,
+	"user.id": true, "user.name": true, "user.uniqueName": true,
+}
+
+// searchField returns the index name of a list field (created_at is createdAt) or a 400 for a field not allowed.
+func searchField(name string) (string, error) {
+	if strings.Contains(name, "_") {
+		parts := strings.Split(name, "_")
+		for i := 1; i < len(parts); i++ {
+			if parts[i] != "" {
+				parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
+			}
+		}
+		name = strings.Join(parts, "")
+	}
+	if !searchFields[name] {
+		return "", httpx.Validation("unknown field " + name)
+	}
+	return name, nil
+}
+
 // buildBool adds a filter object's conditions to b ($and groups as must, $or groups as should with at least one
 // match, field conditions with $eq/$ne/$null/$notNull/$gt/$gte/$lt/$lte).
 func buildBool(filters map[string]any, b *boolQuery) error {
@@ -152,6 +181,10 @@ func buildBool(filters map[string]any, b *boolQuery) error {
 				}
 			}
 			continue
+		}
+		key, err := searchField(key)
+		if err != nil {
+			return err
 		}
 		ops, ok := value.(map[string]any)
 		if !ok {
@@ -215,6 +248,10 @@ func BuildSearch(p *pastes.ListParams) (map[string]any, error) {
 			if field == "" {
 				continue
 			}
+			field, err := searchField(field)
+			if err != nil {
+				return nil, err
+			}
 			order := "desc"
 			if asc {
 				order = "asc"
@@ -238,6 +275,7 @@ func (s *Searcher) SearchPastes(c *httpx.Ctx, p *pastes.ListParams) ([]*resp.Pas
 	if err != nil {
 		return nil, err
 	}
+	docs = s.current(docs)
 	out := make([]*resp.Paste, 0, len(docs))
 	for _, d := range docs {
 		r := DocResponse(s.App, d)
@@ -247,6 +285,70 @@ func (s *Searcher) SearchPastes(c *httpx.Ctx, p *pastes.ListParams) ([]*resp.Pas
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// current drops search hits that no longer match the database: a paste that was deleted or has expired, or whose
+// owner, visibility, encryption or version changed since it was indexed. The index is only updated in the
+// background (and not at all by some changes), so such hits could show a Private paste's old text, or a deleted
+// paste, to anyone. A dropped hit is indexed again, or removed from the index, so it shows correctly next time.
+func (s *Searcher) current(docs []*Doc) []*Doc {
+	if len(docs) == 0 || s.App == nil || s.App.Store == nil {
+		return docs
+	}
+	keys := make([]any, 0, len(docs))
+	for _, d := range docs {
+		if d.Key != nil {
+			keys = append(keys, *d.Key)
+		}
+	}
+	rows := map[string]*store.Paste{}
+	if len(keys) > 0 {
+		for _, p := range s.App.Store.Pastes("WHERE `key` IN ("+store.Placeholders(len(keys))+")", keys...) {
+			rows[p.Key] = p
+		}
+	}
+	now := time.Now()
+	out := make([]*Doc, 0, len(docs))
+	for _, d := range docs {
+		var row *store.Paste
+		if d.Key != nil {
+			row = rows[*d.Key]
+		}
+		if row != nil && !stale(d, row, now) {
+			out = append(out, d)
+			continue
+		}
+		s.refresh(d, row, now)
+	}
+	return out
+}
+
+func stale(d *Doc, p *store.Paste, now time.Time) bool {
+	if p.ExpireAt != nil && p.ExpireAt.Before(now) {
+		return true
+	}
+	if store.Deref(d.UserID) != store.Deref(p.UserID) || store.Deref(d.Visibility) != store.Deref(p.Visibility) ||
+		d.Encrypted != p.IsEncrypted() {
+		return true
+	}
+	return d.Version != nil && p.Version != nil && *d.Version != *p.Version
+}
+
+// refresh indexes a stale hit's paste again, or removes a deleted or expired one from the index, in the background.
+func (s *Searcher) refresh(d *Doc, p *store.Paste, now time.Time) {
+	st := s.App.Store
+	if st.Search == nil {
+		return
+	}
+	if p == nil || (p.ExpireAt != nil && p.ExpireAt.Before(now)) {
+		gone := &store.Paste{ID: d.ID}
+		if d.Key != nil {
+			gone.Key = *d.Key
+		}
+		st.Async(func() { st.Search.DeletePaste(gone) })
+		return
+	}
+	st.Async(func() { st.Search.StorePaste(p) })
 }
 
 // Search runs a _search on the pastes index and returns the documents found.

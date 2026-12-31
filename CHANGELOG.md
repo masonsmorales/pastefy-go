@@ -30,6 +30,10 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - A paste without a title gets a thumbnail, and the thumbnail response no longer has an error message after the image.
 - With meta tags on, an address such as `/settings` shows the web app instead of an error.
 - AI answers wrapped in a Markdown code block are read instead of failing the job.
+- With MinIO, saving an S3 paste without new text (for example a new title) while S3 couldn't be read uploaded empty text in place of the paste's text, and `movesmallfilestodb` did the same. A failed read now leaves the stored text as it is.
+
+### Security
+- A list filter with a huge array index, such as `filter[$or][4000000000][title]=x`, made the server set aside memory for that many entries and crash. Anyone could send it, signed in or not. Filter arrays are now only as long as the values given.
 
 ## [7.0.0] - 2026-12-29
 
@@ -124,8 +128,11 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - Explore and other pages could fail with a 500 `ConcurrentModificationException` when several lists loaded at once soon after the server started. The JSON mapper's type cache is now filled on one thread at startup.
 - Browsers that had used an earlier Pastefy kept Unlisted as the default visibility for new pastes, because that old default was saved in the browser. It's changed to Public once; a choice made afterwards is kept.
 - Paste, comment and folder times were off by the difference between the server's and the browser's time zones (for example 8 hours for a UTC server and a Pacific browser), because the API sent local times with no zone. An expiry picked in the editor was off by the same amount on a server not running in UTC.
+- With MinIO, two quick saves of a long paste uploaded its text in parallel, and when the older upload finished last it put the older text back. Uploads of one paste now run one at a time, and an upload for a version that was saved again is skipped.
 
 ### Security
+- With Elasticsearch, a paste list could filter or sort on the owner's email address, sign-in ID and provider in the search index, so anyone could find which account an email address belongs to. Lists now accept only the fields that aren't private, and refuse others with 400.
+- With Elasticsearch, a paste that was deleted, expired, made Private or edited could still show in lists, with its old text, until it was indexed again (some changes never updated the index). Search hits are now checked against the database, and stale ones are left out and indexed again.
 - With `PASTEFY_LOGIN_REQUIRED=true`, signed-out visitors couldn't open a paste, but Explore's lists, tag and profile pages, `GET /api/v2/paste`, the folder list and link previews (with `PASTEFY_META_TAGS=true`) still showed public pastes' text. These now need sign-in too, and the web app says "Login is required to view pastes" instead of an error name.
 - Google and Microsoft logins are protected against login CSRF and code interception. Each login uses a single-use `state` bound to the browser by an HttpOnly, SameSite=Lax cookie, plus PKCE S256 and a nonce. ID tokens are checked for RS256 signature (against the provider's JWKS), issuer, audience, `azp`, expiry and nonce.
 - Accounts are matched on the provider's stable subject ID, never on email address.

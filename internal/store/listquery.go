@@ -161,27 +161,36 @@ func sortedMapKeys(m map[string]any) []string {
 
 var numericKey = regexp.MustCompile(`^[0-9]+$`)
 
-// arrayLike turns {"0": a, "1": b} (as query strings produce) into [a, b], like the Java helper.
+// arrayLike turns {"0": a, "1": b} (as query strings produce) into [a, b], like the Java helper. The values keep
+// the order of their numbers, and the array is only as long as the number of values: a gap or a huge number such
+// as filter[$or][99999999999] doesn't make a huge array (that crashed the server for anyone, signed in or not).
 func arrayLike(v any) any {
 	m, ok := v.(map[string]any)
 	if !ok || len(m) == 0 {
 		return v
 	}
-	max := -1
+	keys := make([]string, 0, len(m))
 	for k := range m {
 		if !numericKey.MatchString(k) {
 			return v
 		}
-		if i, _ := strconv.Atoi(k); i > max {
-			max = i
-		}
+		keys = append(keys, k)
 	}
-	arr := make([]any, max+1)
-	for k, val := range m {
-		i, _ := strconv.Atoi(k)
-		arr[i] = val
+	sort.Slice(keys, func(i, j int) bool { return numericLess(keys[i], keys[j]) })
+	arr := make([]any, 0, len(keys))
+	for _, k := range keys {
+		arr = append(arr, m[k])
 	}
 	return arr
+}
+
+// numericLess compares two strings of digits by their value, however long they are.
+func numericLess(a, b string) bool {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	if len(a) != len(b) {
+		return len(a) < len(b)
+	}
+	return a < b
 }
 
 // group renders the conditions of one filter object; every condition in it is joined with OR when or is true,

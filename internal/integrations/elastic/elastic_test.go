@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -64,6 +65,16 @@ func (f *fakeES) requests() []request {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]request{}, f.reqs...)
+}
+
+// saw reports whether a request "METHOD /path" was sent.
+func (f *fakeES) saw(want string) bool {
+	for _, r := range f.requests() {
+		if r.Method+" "+r.Path == want {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *fakeES) last(t *testing.T) request {
@@ -340,7 +351,7 @@ func TestBuildSearchDatesAndSorts(t *testing.T) {
 	}
 	// filter[$or][0][...] style groups (objects with numeric keys) are lists
 	b := &boolQuery{}
-	if err := buildBool(map[string]any{"$or": map[string]any{"1": map[string]any{"a": "2"}, "0": map[string]any{"a": "1"}}}, b); err != nil {
+	if err := buildBool(map[string]any{"$or": map[string]any{"1": map[string]any{"title": "2"}, "0": map[string]any{"title": "1"}}}, b); err != nil {
 		t.Fatal(err)
 	}
 	if len(b.should) != 2 {
@@ -355,6 +366,8 @@ func TestSearchPastesBuildsJavaResponses(t *testing.T) {
 	f := newFakeES(t)
 	a := testapp.New(t, nil)
 	c := clientFor(t, f, true)
+	u := testapp.User(t, a, "cbXYxTur", "esuser")
+	testapp.Paste(t, a, "UJPJk2V6", "hello.py", "print(1)", u) // the hit is shown only while it matches the database
 	f.hits = `[{"_index":"pastefy_pastes","_id":"1","_source":{"id":1,"key":"UJPJk2V6","title":"hello.py","content":"` + strings.Repeat("x", 310) + `","userId":"cbXYxTur","encrypted":false,"type":"PASTE","visibility":"PUBLIC","createdAt":1798590069936,"updatedAt":1798590069936,"storageType":"DATABASE","version":1,"engagementScore":0,"tags":["python"],"starCount":0,"starredBy":[],"user":{"id":"cbXYxTur","name":"esuser","uniqueName":"esuser","eMail":"es@example.com","authId":"esuser","authProvider":"LOCAL","type":"USER","createdAt":1798590069000,"updatedAt":1798590069000}}}]`
 	s := &Searcher{App: a, C: c}
 	p := params(map[string]any{}, "", nil, "createdAt", 1, 10)
@@ -377,5 +390,76 @@ func TestMillisReadsOtherForms(t *testing.T) {
 	}
 	if d.CreatedAt.UnixMilli() != 1798590069000 || d.UpdatedAt.UnixMilli() != 1798590069000 {
 		t.Errorf("got %v %v", d.CreatedAt, d.UpdatedAt)
+	}
+}
+
+// TestSearchRefusesPrivateFields checks that a list can't filter or sort on the owner's email, sign-in ID or
+// provider in the index, which let anyone find which account an email address belongs to.
+func TestSearchRefusesPrivateFields(t *testing.T) {
+	for _, f := range []string{"user.eMail", "user.authId", "user.authProvider", "user", "nope"} {
+		if _, err := BuildSearch(params(map[string]any{f: "x"}, "", nil, "", 1, 10)); err == nil {
+			t.Errorf("filter on %s accepted", f)
+		}
+		if _, err := BuildSearch(params(map[string]any{"$or": []any{map[string]any{f: map[string]any{"$notNull": true}}}}, "", nil, "", 1, 10)); err == nil {
+			t.Errorf("nested filter on %s accepted", f)
+		}
+		if _, err := BuildSearch(params(map[string]any{}, "", nil, "+"+f, 1, 10)); err == nil {
+			t.Errorf("sort on %s accepted", f)
+		}
+	}
+	body, err := BuildSearch(params(map[string]any{"user.uniqueName": "alice", "created_at": map[string]any{"$notNull": true}}, "", nil, "created_at", 1, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(body)
+	if !strings.Contains(string(got), `"user.uniqueName"`) || !strings.Contains(string(got), `{"createdAt":{"order":"desc"}}`) {
+		t.Errorf("allowed fields: %s", got)
+	}
+}
+
+// TestSearchDropsStaleHits checks that search hits for deleted, expired, Private-now or edited pastes are left
+// out, and that the index is told to refresh them, so a stale index can't show them to anyone.
+func TestSearchDropsStaleHits(t *testing.T) {
+	f := newFakeES(t)
+	a := testapp.New(t, nil)
+	c := clientFor(t, f, true)
+	x := &Index{C: c, Store: a.Store}
+	a.Store.Search = x
+	u := testapp.User(t, a, "cbXYxTur", "esuser")
+	keep := testapp.Paste(t, a, "KEEPkeep", "keep", "k", u)
+	private := testapp.Paste(t, a, "PRIVpriv", "was public", "secret", u)
+	a.DB.Exec("UPDATE `pastefy_pastes` SET `visibility` = 'PRIVATE' WHERE `id` = ?", private.ID)
+	edited := testapp.Paste(t, a, "EDITedit", "edited", "new text", u)
+	a.DB.Exec("UPDATE `pastefy_pastes` SET `version` = 5 WHERE `id` = ?", edited.ID)
+	expired := testapp.Paste(t, a, "EXPIexpi", "expired", "old", u)
+	a.DB.Exec("UPDATE `pastefy_pastes` SET `expire_at` = ? WHERE `id` = ?", time.Now().Add(-time.Hour), expired.ID)
+	hit := func(id int, key, vis string) string {
+		return `{"_source":{"id":` + strconv.Itoa(id) + `,"key":"` + key + `","title":"t","content":"old text","userId":"cbXYxTur","encrypted":false,"type":"PASTE","visibility":"` + vis + `","version":1}}`
+	}
+	f.hits = "[" + strings.Join([]string{hit(keep.ID, keep.Key, "PUBLIC"), hit(private.ID, private.Key, "PUBLIC"),
+		hit(edited.ID, edited.Key, "PUBLIC"), hit(expired.ID, expired.Key, "PUBLIC"), hit(99, "GONEgone", "PUBLIC")}, ",") + "]"
+
+	list, err := (&Searcher{App: a, C: c}).SearchPastes(nil, params(map[string]any{}, "", nil, "", 1, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ID != keep.Key {
+		got := []string{}
+		for _, p := range list {
+			got = append(got, p.ID)
+		}
+		t.Fatalf("hits shown: %v, want only %s", got, keep.Key)
+	}
+	// The private and edited pastes are indexed again, and the deleted and expired ones removed
+	want := []string{"PUT /pastefy_pastes/_doc/" + strconv.Itoa(private.ID), "PUT /pastefy_pastes/_doc/" + strconv.Itoa(edited.ID),
+		"DELETE /pastefy_pastes/_doc/" + strconv.Itoa(expired.ID), "DELETE /pastefy_pastes/_doc/99"}
+	deadline := time.Now().Add(5 * time.Second)
+	for _, w := range want {
+		for !f.saw(w) && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !f.saw(w) {
+			t.Errorf("index request %q not sent", w)
+		}
 	}
 }

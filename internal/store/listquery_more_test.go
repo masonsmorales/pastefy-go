@@ -219,7 +219,11 @@ func TestArrayLikeAndValueString(t *testing.T) {
 		in, want any
 	}{
 		{map[string]any{"0": "a", "1": "b"}, []any{"a", "b"}},
-		{map[string]any{"2": "c"}, []any{nil, nil, "c"}},
+		{map[string]any{"2": "c"}, []any{"c"}},
+		{map[string]any{"10": "b", "9": "a", "011": "c"}, []any{"a", "b", "c"}},
+		// A huge index once made a huge array and crashed the server
+		{map[string]any{"99999999999999999999": "x"}, []any{"x"}},
+		{map[string]any{"9223372036854775807": "x", "1": "y"}, []any{"y", "x"}},
 		{map[string]any{"0": "a", "x": "b"}, map[string]any{"0": "a", "x": "b"}},
 		{map[string]any{}, map[string]any{}},
 		{"plain", "plain"},

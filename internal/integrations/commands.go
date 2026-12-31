@@ -254,7 +254,10 @@ func moveSmallFilesToDB(a *app.App, svc *services, args []string) int {
 			if p == nil || p.GetStorageType() != store.StorageS3 {
 				continue
 			}
-			content := a.Store.Content(p, true)
+			content, err := a.Store.ContentErr(p, true)
+			if err != nil {
+				continue // left in S3: a failed read must not replace the text with nothing
+			}
 			log.Println(p.Key)
 			if utf16Len(content) >= maxLength.value {
 				continue
