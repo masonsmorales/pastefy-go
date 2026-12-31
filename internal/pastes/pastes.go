@@ -79,9 +79,6 @@ func create(a *app.App) httpx.Handler {
 			Title: store.Ptr(""), Encrypted: store.Ptr(false), Visibility: store.Ptr(store.VisibilityPublic),
 			Type: store.Ptr(store.PasteTypePaste), AI: store.Ptr(false),
 		}
-		if checkRequestBody(a, c) {
-			return nil, nil
-		}
 		if err := c.Bind(&req); err != nil {
 			return nil, err
 		}
@@ -217,9 +214,6 @@ func list(a *app.App) httpx.Handler {
 func edit(a *app.App) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
 		var req editRequest
-		if checkRequestBody(a, c) {
-			return nil, nil
-		}
 		if err := c.Bind(&req); err != nil {
 			return nil, err
 		}
@@ -399,9 +393,6 @@ func CleanTags(raw []*string) []string {
 func setTags(a *app.App) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
 		var req setTagsRequest
-		if checkRequestBody(a, c) {
-			return nil, nil
-		}
 		if err := c.Bind(&req); err != nil {
 			return nil, err
 		}

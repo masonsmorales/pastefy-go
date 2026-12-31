@@ -98,7 +98,12 @@ func (a *App) checkBodySize(c *httpx.Ctx) bool {
 // rejectBody answers without reading the body and closes the connection, so the client doesn't send the rest.
 func rejectBody(c *httpx.Ctx, status int, message string) bool {
 	c.SetHeader("Connection", "close")
-	c.JSON(status, map[string]any{"success": false, "error": true, "message": message})
+	// Fields in the Java server's order
+	c.JSON(status, struct {
+		Success bool   `json:"success"`
+		Error   bool   `json:"error"`
+		Message string `json:"message"`
+	}{false, true, message})
 	return true
 }
 

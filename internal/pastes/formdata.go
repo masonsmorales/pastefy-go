@@ -61,9 +61,6 @@ func javaHashMapOrder(keys []string) []string {
 // multi-paste from several) and answers with its address.
 func formDataPaste(a *app.App) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
-		if checkRequestBody(a, c) {
-			return nil, nil
-		}
 		asciicast := c.R.URL.Path == "/api/asciicasts"
 		values := map[string]string{}
 		var order []string

@@ -178,7 +178,7 @@ func TestCheckBodySize(t *testing.T) {
 			if tt.code == 200 {
 				return
 			}
-			want := fmt.Sprintf(`{"error":true,"message":%q,"success":false}`, tt.message)
+			want := fmt.Sprintf(`{"success":false,"error":true,"message":%q}`, tt.message)
 			if w.Body.String() != want {
 				t.Errorf("body %s, want %s", w.Body.String(), want)
 			}
