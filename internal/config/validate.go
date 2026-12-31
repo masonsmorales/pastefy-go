@@ -121,7 +121,6 @@ var settings = []setting{
 
 	boolSetting("PASTEFY_LOGIN_REQUIRED", "pastefy.loginrequired", ptr("false")),
 	boolSetting("PASTEFY_LOGIN_REQUIRED_CREATE", "pastefy.loginrequired.create", ptr("false")),
-	boolSetting("PASTEFY_LOGIN_REQUIRED_READ", "pastefy.loginrequired.read", ptr("false")),
 	boolSetting("PASTEFY_GRANT_ACCESS_REQUIRED", "pastefy.grantaccessrequired", ptr("false")),
 	boolSetting("PASTEFY_LIST_PASTES", "pastefy.listpastes", ptr("false")),
 	boolSetting("PASTEFY_PUBLIC_STATS", "pastefy.publicstats", ptr("false")),

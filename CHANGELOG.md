@@ -104,6 +104,9 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - Dependency: `org.eclipse.angus:angus-mail` 2.0.3 (Jakarta Mail) for SMTP.
 - README setup guides for Google, Microsoft, the admin account, registration, SMTP, file uploads, time zones and sessions. `.env.example` and `docker-compose.yml` list the new settings, and `docker-compose.yml` mounts a volume for uploads.
 
+### Removed
+- `PASTEFY_LOGIN_REQUIRED_READ`, which came from upstream. It required a sign-in to open a paste, but paste lists and link previews still showed public pastes to signed-out visitors. `PASTEFY_LOGIN_REQUIRED=true` still requires a sign-in to open a paste and to create one; `PASTEFY_LOGIN_REQUIRED_READ` is now ignored.
+
 ### Fixed
 - A quoted value in `.env`, such as `PASTEFY_ANONYMOUS_TAG_EDITING="true"`, was read with its quotes, so a true/false or number setting written that way didn't take effect. Spaces and one pair of surrounding quotes are now removed before such settings are read.
 - A `.env` line with a comment after the value, such as `PASTEFY_ANONYMOUS_TAG_EDITING="true" # let visitors tag`, made the whole file unreadable (the Java server stopped with a `NullPointerException`). `.env` is now read line by line with the usual rules: a `#` after a space starts a comment on an unquoted value, anything after a closing quote must be a comment, `export ` in front is allowed, and double quotes take `\"`, `\\`, `\n` and `\t`. A line that can't be read is logged as `CONFIG ERROR: .env line N ...` with its line number (never its value) and skipped, and the rest of the file still applies.

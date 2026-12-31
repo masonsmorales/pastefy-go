@@ -374,8 +374,8 @@ func TestFolderPermissions(t *testing.T) {
 		t.Error("owner's token couldn't delete")
 	}
 
-	// With PASTEFY_LOGIN_REQUIRED_READ a signed-out visitor can't read a folder
-	ro := newTestServer(t, "PASTEFY_LOGIN_REQUIRED_READ=true")
+	// With PASTEFY_LOGIN_REQUIRED a signed-out visitor can't read a folder
+	ro := newTestServer(t, "PASTEFY_LOGIN_REQUIRED=true")
 	f := field(ro.expectStatus("POST", "/api/v2/folder", "alice", `{"name":"f"}`, 200), "folder")
 	ro.expectStatus("GET", "/api/v2/folder/"+field(f, "id").(string), "", "", 401)
 	ro.expectStatus("GET", "/api/v2/folder/"+field(f, "id").(string), "bob", "", 200)

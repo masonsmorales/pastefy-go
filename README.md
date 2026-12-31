@@ -344,7 +344,6 @@ The three `HTTP_SERVER_MIN_*` variables set how many requests the server handles
 |---|---|---|
 | `PASTEFY_LOGIN_REQUIRED` | `false` | `true` or `false` |
 | `PASTEFY_LOGIN_REQUIRED_CREATE` | `false` | `true` or `false` |
-| `PASTEFY_LOGIN_REQUIRED_READ` | `false` | `true` or `false` |
 | `PASTEFY_PUBLIC_PASTES` | `true` | `true` or `false` |
 | `PASTEFY_LIST_PASTES` | `false` | `true` or `false` |
 | `PASTEFY_PUBLIC_STATS` | `false` | `true` or `false` |

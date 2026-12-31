@@ -77,7 +77,7 @@ func TestNewReadsSettings(t *testing.T) {
 	}{
 		{"defaults", nil, [7]bool{false, false, false, true, true, true, false}},
 		{"login required implies read and create", map[string]string{"pastefy.loginrequired": "true"}, [7]bool{true, true, true, true, true, true, false}},
-		{"login required for read only", map[string]string{"pastefy.loginrequired.read": "true"}, [7]bool{false, true, false, true, true, true, false}},
+		{"the removed read-only login setting has no effect", map[string]string{"pastefy.loginrequired.read": "true"}, [7]bool{false, false, false, true, true, true, false}},
 		{"login required for create only", map[string]string{"pastefy.loginrequired.create": "true"}, [7]bool{false, false, true, true, true, true, false}},
 		{"public pastes off", map[string]string{"pastefy.publicpastes": "false"}, [7]bool{false, false, false, false, true, true, false}},
 		{"local auth off turns registration off", map[string]string{"pastefy.localauth": "false", "pastefy.localauth.registration": "true"}, [7]bool{false, false, false, true, false, false, false}},
@@ -654,10 +654,11 @@ func TestNamedMiddleware(t *testing.T) {
 			ok(""), ok("user0001"), ok("blocked1"), {"await001", 403, "AwaitingAccessException"},
 		}},
 		{"login required for read, off", nil, nil, "auth-login-required-read", []check{ok(""), ok("blocked1")}},
-		{"login required for read, on", map[string]string{"pastefy.loginrequired.read": "true"}, nil, "auth-login-required-read", []check{
+		{"login required for read, on", map[string]string{"pastefy.loginrequired": "true"}, nil, "auth-login-required-read", []check{
 			{"", 401, "AuthenticationException"}, {"blocked1", 401, "AuthenticationException"},
 			{"await001", 401, "AuthenticationException"}, ok("user0001"), ok("admin001"),
 		}},
+		{"the removed PASTEFY_LOGIN_REQUIRED_READ has no effect", map[string]string{"pastefy.loginrequired.read": "true"}, nil, "auth-login-required-read", []check{ok(""), ok("blocked1")}},
 		{"login required for read via loginrequired", map[string]string{"pastefy.loginrequired": "true"}, nil, "auth-login-required-read", []check{
 			{"", 401, "AuthenticationException"}, ok("user0001"),
 		}},

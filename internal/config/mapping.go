@@ -45,7 +45,6 @@ var variableMapping = map[string]string{
 	"PASTEFY_GRANT_ACCESS_REQUIRED":                    "pastefy.grantaccessrequired",
 	"PASTEFY_LOGIN_REQUIRED":                           "pastefy.loginrequired",
 	"PASTEFY_LOGIN_REQUIRED_CREATE":                    "pastefy.loginrequired.create",
-	"PASTEFY_LOGIN_REQUIRED_READ":                      "pastefy.loginrequired.read",
 	"PASTEFY_LIST_PASTES":                              "pastefy.listpastes",
 	"PASTEFY_PUBLIC_STATS":                             "pastefy.publicstats",
 	"PASTEFY_PUBLIC_PASTES":                            "pastefy.publicpastes",

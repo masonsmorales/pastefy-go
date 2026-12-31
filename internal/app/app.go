@@ -76,7 +76,8 @@ func New(cfg *config.Config) (*App, error) {
 	a := &App{Cfg: cfg, Router: httpx.NewRouter()}
 	a.LoginRequired = cfg.Bool("pastefy.loginrequired", false)
 	a.LoginRequiredForCreate = a.LoginRequired || cfg.Bool("pastefy.loginrequired.create", false)
-	a.LoginRequiredForRead = a.LoginRequired || cfg.Bool("pastefy.loginrequired.read", false)
+	// Reading needs a sign-in only with PASTEFY_LOGIN_REQUIRED (the separate PASTEFY_LOGIN_REQUIRED_READ was removed)
+	a.LoginRequiredForRead = a.LoginRequired
 	a.PublicPastesEnabled = cfg.Bool("pastefy.publicpastes", true)
 	a.LocalAuthEnabled = cfg.Bool("pastefy.localauth", true)
 	a.LocalRegistrationEnabled = a.LocalAuthEnabled && cfg.Bool("pastefy.localauth.registration", true)

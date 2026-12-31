@@ -433,7 +433,7 @@ func TestE2EAnonymousTagEditing(t *testing.T) {
 	expect(t, "no rate limit: 30 signed-out edits all succeed", codes, map[int]int{200: 30})
 	expect(t, "signed-in user still edits", tags(pub, u, "signed2"), 200)
 
-	lr := newTestServer(t, "PASTEFY_ANONYMOUS_TAG_EDITING=true", "PASTEFY_LOGIN_REQUIRED_READ=true")
+	lr := newTestServer(t, "PASTEFY_ANONYMOUS_TAG_EDITING=true", "PASTEFY_LOGIN_REQUIRED=true")
 	lu := lr.user("carol", store.UserTypeUser)
 	lp := lr.create(lu, map[string]any{"content": "a"})
 	expect(t, "signed-out edit refused when reading needs sign-in", lr.do("PUT", "/api/v2/paste/"+lp+"/tags", "", map[string]any{"tags": []string{"x"}}).status, 401)
