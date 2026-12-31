@@ -29,7 +29,7 @@ func TestErrorConstructors(t *testing.T) {
 		{"PermissionsDenied message", PermissionsDenied("Not yours"), 403, "PermissionsDeniedException", "Not yours"},
 		{"Validation", Validation("title is too long"), 400, "ValidationException", "title is too long"},
 		{"Parse", Parse("bad json"), 400, "ParseException", "bad json"},
-		{"RateLimited", RateLimited(), 429, "RateLimitException", "Too many requests"},
+		{"RateLimited", RateLimited(), 429, "HTTPException", "Too many requests. Try again in a few seconds."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

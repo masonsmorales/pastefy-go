@@ -86,8 +86,10 @@ func Validation(msg string) *Error { return newErr(400, "ValidationException", m
 // answers 400.
 func Parse(msg string) *Error { return newErr(400, "ParseException", msg) }
 
-// RateLimited is a request over the rate limit. The Java server answered 500; this server answers 429.
-func RateLimited() *Error { return newErr(429, "RateLimitException", "Too many requests") }
+// RateLimited is a request over the rate limit: a 429 HTTPException, as the Java server's RequestRateLimiter answers.
+func RateLimited() *Error {
+	return newErr(429, "HTTPException", "Too many requests. Try again in a few seconds.")
+}
 
 // ErrNext makes the router try the next matching route, like a Java handler that returned null.
 var ErrNext = errors.New("next route")

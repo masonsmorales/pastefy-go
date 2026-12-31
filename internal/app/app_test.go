@@ -348,14 +348,20 @@ func TestPagination(t *testing.T) {
 		{"defaults", "", "", 200, 10, 0, "0", ""},
 		{"page 3", "?page=3", "", 200, 10, 20, "2", ""},
 		{"page and limit", "?page=2&page_limit=25", "", 200, 25, 25, "1", ""},
-		{"page 0 is the first page", "?page=0", "", 200, 10, 0, "0", ""},
-		{"negative page", "?page=-4", "", 200, 10, 0, "0", ""},
-		{"negative limit", "?page_limit=-5&page=3", "", 200, 0, 0, "2", ""},
 		{"limit without a configured maximum", "?page_limit=500", "", 200, 500, 0, "0", ""},
 		{"configured maximum", "?page_limit=500", "20", 200, 20, 0, "0", ""},
 		{"under the configured maximum", "?page_limit=5&page=2", "20", 200, 5, 5, "1", ""},
-		{"page not a number", "?page=two", "", 400, 0, 0, "", "page must be a number"},
-		{"limit not a number", "?page_limit=ten", "", 400, 0, 0, "", "page_limit must be a number"},
+		{"blank values use the defaults", "?page=&page_limit=%20", "", 200, 10, 0, "0", ""},
+		{"spaces around a number", "?page=%202%20", "", 200, 10, 10, "1", ""},
+		// As in the Java server's RequestHelper.positiveInt: anything but a whole number of at least 1 is a 400
+		{"page 0", "?page=0", "", 400, 0, 0, "", "'page' must be a whole number of at least 1"},
+		{"negative page", "?page=-4", "", 400, 0, 0, "", "'page' must be a whole number of at least 1"},
+		{"limit 0", "?page_limit=0", "", 400, 0, 0, "", "'page_limit' must be a whole number of at least 1"},
+		{"negative limit", "?page_limit=-5&page=3", "", 400, 0, 0, "", "'page_limit' must be a whole number of at least 1"},
+		{"page not a number", "?page=two", "", 400, 0, 0, "", "'page' must be a whole number of at least 1"},
+		{"page not a whole number", "?page=1.5", "", 400, 0, 0, "", "'page' must be a whole number of at least 1"},
+		{"limit not a number", "?page_limit=ten", "", 400, 0, 0, "", "'page_limit' must be a whole number of at least 1"},
+		{"limit too large for an int", "?page_limit=99999999999", "", 400, 0, 0, "", "'page_limit' must be a whole number of at least 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -377,7 +383,7 @@ func TestPagination(t *testing.T) {
 			}
 			v := r.json(t)
 			if tt.code != 200 {
-				if v["exception"] != "ValidationException" || v["message"] != tt.message {
+				if v["exception"] != "HTTPException" || v["message"] != tt.message {
 					t.Errorf("error %v", v)
 				}
 				return
@@ -524,6 +530,14 @@ func TestAuthenticate(t *testing.T) {
 	s := newMWServer(t, nil)
 	key := s.keys["user0001-api"]
 	basic := func(raw string) string { return "Basic " + base64.StdEncoding.EncodeToString([]byte(raw)) }
+	// padded returns user:key with a user name that makes the Base64 need "=" padding
+	padded := func(key string) string {
+		for user := "u"; ; user += "u" {
+			if raw := user + ":" + key; len(raw)%3 != 0 {
+				return raw
+			}
+		}
+	}
 	tests := []struct {
 		name   string
 		header map[string]string
@@ -538,6 +552,10 @@ func TestAuthenticate(t *testing.T) {
 		{"basic without a colon", map[string]string{"Authorization": basic(key)}, nil},
 		{"basic with two colons", map[string]string{"Authorization": basic("a:" + key + ":c")}, nil},
 		{"basic that isn't base64 keeps x-auth-key", map[string]string{"Authorization": "Basic !!!", "X-Auth-Key": key}, "user0001"},
+		{"basic that isn't base64 is signed out", map[string]string{"Authorization": "Basic %%%not-base64"}, nil},
+		{"basic with spaces around the base64", map[string]string{"Authorization": basic("u:"+key) + "  "}, "user0001"},
+		{"basic without padding", map[string]string{"Authorization": "Basic " + base64.RawStdEncoding.EncodeToString([]byte(padded(key)))}, "user0001"},
+		{"basic with a trailing colon", map[string]string{"Authorization": basic("u:" + key + ":")}, "user0001"},
 		{"other scheme keeps x-auth-key", map[string]string{"Authorization": "Token abc", "X-Auth-Key": key}, "user0001"},
 		{"lower-case bearer isn't read", map[string]string{"Authorization": "bearer " + key}, nil},
 		{"unknown key", map[string]string{"Authorization": "Bearer nope"}, nil},

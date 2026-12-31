@@ -28,28 +28,59 @@ func rlRouter(window time.Duration, limit int) *Router {
 func TestRateLimiterHeaders(t *testing.T) {
 	r := rlRouter(time.Minute, 3)
 	before := time.Now()
-	// The remaining count follows the Java RateLimitMiddleware: limit, limit-1, ... and the request that would take
-	// it below 1 is refused.
-	for i, wantRemaining := range []string{"3", "2", "1"} {
+	var firstReset string
+	// As in the Java server's RequestRateLimiter: remaining counts down to 0 and the request after the last one
+	// allowed is refused with 429, with the headers too
+	for i, want := range []struct {
+		code      int
+		remaining string
+	}{{200, "2"}, {200, "1"}, {200, "0"}, {429, "0"}, {429, "0"}} {
 		w := rlRequest(r, "192.0.2.1:1000", "")
-		if w.Code != 200 {
-			t.Fatalf("request %d: %d", i+1, w.Code)
+		if w.Code != want.code {
+			t.Fatalf("request %d: %d, want %d", i+1, w.Code, want.code)
 		}
 		h := w.Header()
-		if h.Get("X-Rate-Limit-Limit") != "3" || h.Get("X-Rate-Limit-Remaining") != wantRemaining {
-			t.Errorf("request %d: limit %q remaining %q, want 3 %s", i+1, h.Get("X-Rate-Limit-Limit"), h.Get("X-Rate-Limit-Remaining"), wantRemaining)
+		if h.Get("X-Rate-Limit-Limit") != "3" || h.Get("X-Rate-Limit-Remaining") != want.remaining {
+			t.Errorf("request %d: limit %q remaining %q, want 3 %s", i+1, h.Get("X-Rate-Limit-Limit"), h.Get("X-Rate-Limit-Remaining"), want.remaining)
 		}
 		reset, err := strconv.ParseInt(h.Get("X-Rate-Limit-Reset"), 10, 64)
 		if err != nil || reset < before.Add(time.Minute).Unix()-1 || reset > time.Now().Add(time.Minute).Unix() {
 			t.Errorf("request %d: reset %q", i+1, h.Get("X-Rate-Limit-Reset"))
 		}
+		// The window starts with the first request and refused requests don't move it
+		if i == 0 {
+			firstReset = h.Get("X-Rate-Limit-Reset")
+		} else if h.Get("X-Rate-Limit-Reset") != firstReset {
+			t.Errorf("request %d: reset moved from %s to %s", i+1, firstReset, h.Get("X-Rate-Limit-Reset"))
+		}
+		if want.code == 429 && w.Body.String() != `{"success":false,"exception":"HTTPException","message":"Too many requests. Try again in a few seconds.","error":true,"exists":false}` {
+			t.Errorf("over the limit: %s", w.Body.String())
+		}
 	}
-	w := rlRequest(r, "192.0.2.1:1001", "")
-	if w.Code != 429 || w.Body.String() != `{"success":false,"exception":"RateLimitException","message":"Too many requests","error":true,"exists":false}` {
-		t.Errorf("over the limit: %d %s", w.Code, w.Body.String())
+}
+
+func TestRateLimiterMinimums(t *testing.T) {
+	// A limit under 1 counts as 1 and a window under 1 ms as 1 ms, as in Java
+	rl := NewRateLimiter(0, 0)
+	if rl.limit != 1 || rl.window != time.Millisecond {
+		t.Errorf("limit %d window %v", rl.limit, rl.window)
 	}
-	if w.Header().Get("X-Rate-Limit-Remaining") != "" {
-		t.Errorf("refused request has rate limit headers: %v", w.Header())
+}
+
+func TestRateLimiterPurge(t *testing.T) {
+	rl := NewRateLimiter(time.Minute, 5)
+	r := NewRouter()
+	r.Middleware("rl", rl.Middleware)
+	r.Get("/x", func(c *Ctx) (any, error) { return "ok", nil }, "rl")
+	rlRequest(r, "192.0.2.1:1", "")
+	rlRequest(r, "192.0.2.2:1", "")
+	rl.purge(time.Now())
+	if len(rl.state) != 2 {
+		t.Fatalf("purge removed open windows: %d left", len(rl.state))
+	}
+	rl.purge(time.Now().Add(time.Minute))
+	if len(rl.state) != 0 {
+		t.Errorf("purge kept ended windows: %d left", len(rl.state))
 	}
 }
 
@@ -92,7 +123,7 @@ func TestRateLimiterWindowReset(t *testing.T) {
 	}
 	time.Sleep(window + 20*time.Millisecond)
 	w := rlRequest(r, "192.0.2.1:1", "")
-	if w.Code != 200 || w.Header().Get("X-Rate-Limit-Remaining") != "2" {
+	if w.Code != 200 || w.Header().Get("X-Rate-Limit-Remaining") != "1" {
 		t.Errorf("after the window: %d remaining %q", w.Code, w.Header().Get("X-Rate-Limit-Remaining"))
 	}
 }

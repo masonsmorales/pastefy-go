@@ -161,6 +161,8 @@ func (a *App) SetupMiddleware() {
 			return false
 		})
 	}
+	// Request bodies are read into memory, so ones larger than any paste or upload could be are refused unread
+	r.Intercept(a.checkBodySize)
 	r.Intercept(a.authenticate)
 
 	r.Middleware("auth", func(c *httpx.Ctx) error {
@@ -243,8 +245,13 @@ func (a *App) authenticate(c *httpx.Ctx) bool {
 		if strings.HasPrefix(auth, "Bearer ") {
 			token = strings.TrimPrefix(auth, "Bearer ")
 		} else if strings.HasPrefix(auth, "Basic ") {
-			if raw, err := base64.StdEncoding.DecodeString(auth[6:]); err == nil {
-				parts := strings.Split(string(raw), ":")
+			// Malformed Base64 reads as signed out (the Java server answered 500 before 7.0.0)
+			if raw, ok := decodeBasic(auth[6:]); ok {
+				// Like Java's split(":"), which drops trailing empty parts
+				parts := strings.Split(raw, ":")
+				for len(parts) > 0 && parts[len(parts)-1] == "" {
+					parts = parts[:len(parts)-1]
+				}
 				if len(parts) == 2 {
 					token = parts[1]
 				}
@@ -268,35 +275,48 @@ func (a *App) authenticate(c *httpx.Ctx) bool {
 	return false
 }
 
-// Pagination applies page (from 1) and page_limit (default 10, at most PASTEFY_PAGINATION_PAGE_LIMIT when set) and
-// sets the PAGINATION_LIMIT and PAGINATION_PAGE headers. It returns the LIMIT and OFFSET values.
-func (a *App) Pagination(c *httpx.Ctx) (limit, offset int, err error) {
-	page := 0
-	if v := c.Query("page"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return 0, 0, httpx.Validation("page must be a number")
-		}
-		page = n - 1
+// decodeBasic decodes Basic auth credentials as Java's Base64 decoder does: surrounding spaces are ignored and the
+// "=" padding may be left off.
+func decodeBasic(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	raw, err := base64.StdEncoding.DecodeString(s)
+	if err != nil && !strings.Contains(s, "=") {
+		raw, err = base64.RawStdEncoding.DecodeString(s)
 	}
-	limit = 10
-	if v := c.Query("page_limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return 0, 0, httpx.Validation("page_limit must be a number")
-		}
-		limit = n
+	return string(raw), err == nil
+}
+
+// positiveInt reads a whole-number query parameter of at least 1; a missing or blank one is fallback, anything else
+// is a 400.
+func positiveInt(c *httpx.Ctx, name string, fallback int) (int, error) {
+	raw := strings.TrimSpace(c.Query(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || n < 1 {
+		return 0, httpx.Errorf(400, "'%s' must be a whole number of at least 1", name)
+	}
+	return int(n), nil
+}
+
+// Pagination applies page (from 1) and page_limit (default 10, at most PASTEFY_PAGINATION_PAGE_LIMIT when set) and
+// sets the PAGINATION_LIMIT and PAGINATION_PAGE headers. It returns the LIMIT and OFFSET values. A page or page_limit
+// that isn't a whole number of at least 1 is a 400, as in the Java server.
+func (a *App) Pagination(c *httpx.Ctx) (limit, offset int, err error) {
+	page, err := positiveInt(c, "page", 1)
+	if err != nil {
+		return 0, 0, err
+	}
+	page--
+	limit, err = positiveInt(c, "page_limit", 10)
+	if err != nil {
+		return 0, 0, err
 	}
 	if a.Cfg.Has("pastefy.paginaton.pagelimit") {
 		if cl := a.Cfg.Int("pastefy.paginaton.pagelimit", 50); limit > cl {
 			limit = cl
 		}
-	}
-	if limit < 0 {
-		limit = 0
-	}
-	if page < 0 {
-		page = 0
 	}
 	c.SetHeader("PAGINATION_LIMIT", strconv.Itoa(limit))
 	c.SetHeader("PAGINATION_PAGE", strconv.Itoa(page))
@@ -326,19 +346,15 @@ func (a *App) Run() error {
 	}
 	go a.minuteLoop(ctx)
 
-	srv := &http.Server{
-		Addr:              ":" + strconv.Itoa(port),
-		Handler:           limitConcurrency(a.MaxConcurrentRequests(), a.Router),
-		ReadHeaderTimeout: 30 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
+	srv := a.httpServer(defaultServerTimeouts)
+	srv.Addr = ":" + strconv.Itoa(port)
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("can't listen on port %d: %w", port, err)
 	}
 	log.Printf("HTTP server started on port %d (up to %d requests at a time)", port, a.MaxConcurrentRequests())
 	errCh := make(chan error, 1)
-	go func() { errCh <- srv.Serve(ln) }()
+	go func() { errCh <- srv.Serve(idleListener{Listener: ln, timeout: defaultServerTimeouts.Idle}) }()
 	select {
 	case <-ctx.Done():
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
