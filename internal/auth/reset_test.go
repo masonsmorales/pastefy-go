@@ -94,7 +94,7 @@ func TestPasswordResetFlow(t *testing.T) {
 	expectResp(t, "confirm wrong code", confirm("BBBB-BBBB", "new-password"), 400, "That code is wrong or has expired")
 
 	for i := 0; i < 10; i++ {
-		e.local.UserLimiter.RecordFailure("user:alice")
+		e.local.UserLimiter.RecordFailure(userKey("alice", defaultIP))
 	}
 	long := strings.Repeat("r", 256)
 	r = confirm(code, long)
@@ -102,7 +102,7 @@ func TestPasswordResetFlow(t *testing.T) {
 	if r.Body != resetDone {
 		t.Errorf("body %s", r.Body)
 	}
-	if e.local.UserLimiter.IsBlocked("user:alice") {
+	if e.local.UserLimiter.IsBlocked(userKey("alice", defaultIP)) {
 		t.Error("sign-in limiter not reset by the password reset")
 	}
 	for _, k := range []string{s1, s2} {

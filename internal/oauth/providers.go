@@ -31,11 +31,12 @@ type callbackResult struct {
 	profile      func(ctx context.Context) (*Profile, error)
 }
 
-// plainProvider is a stateless OAuth2 provider (no state, PKCE or ID token), ported as it was in the Java server.
+// plainProvider is a plain OAuth2 provider (no PKCE or ID token). The strategy adds the state and checks it.
 type plainProvider interface {
+	// redirect is the provider's authorization URL, without the state.
 	redirect(callbackURL string) string
-	// callback exchanges the code. A nil result means the provider refused; the Java server then failed with a
-	// NullPointerException (500), and so does this port.
+	// callback exchanges the code. A nil result or an error means the provider refused; the callback is then refused
+	// with a 400 and no account is created.
 	callback(ctx context.Context, query url.Values, callbackURL string) (*callbackResult, error)
 }
 
@@ -389,8 +390,7 @@ func (p *discordProvider) callback(ctx context.Context, q url.Values, callbackUR
 		return nil, err
 	}
 	if access == nil || *access == "" {
-		// Discord refused the code (no access token). The Java server didn't check and signed the browser in to a
-		// new blank account; this is now refused like the other providers' refusals.
+		// Discord refused the code (no access token): the callback is refused and no account is created
 		return nil, nil
 	}
 	refresh, err := data.optString("refresh_token")
@@ -543,10 +543,11 @@ type twitchProvider struct {
 }
 
 func (p *twitchProvider) redirect(callbackURL string) string {
-	// force_verify and state were never set in the Java server, so they are always "false" and "null"
+	// force_verify is never set, so it is always "false". The provider's own state was never set either and is left
+	// out (it was sent as "null"); the strategy adds the sign-in's state.
 	return p.idURL + "/oauth2/authorize?client_id=" + p.clientID + "&response_type=code&scope=" +
 		javaURLEncode(strings.Join(p.scopes, " ")) + "&redirect_uri=" + javaURLEncode(callbackURL) +
-		"&force_verify=false&state=null"
+		"&force_verify=false"
 }
 
 func (p *twitchProvider) callback(ctx context.Context, q url.Values, callbackURL string) (*callbackResult, error) {

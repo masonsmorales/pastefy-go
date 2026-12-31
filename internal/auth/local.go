@@ -78,11 +78,11 @@ func NormalizeEmail(email string) string {
 	return lowerCaser.String(javaTrim(email))
 }
 
-// IsValidUsername checks a normalized username: 3 to 32 characters, letters, numbers, dots, dashes and underscores,
-// starting with a letter or number.
 // MaxSignInUsernameLength is the longest username a sign-in attempt is looked up and counted under.
 const MaxSignInUsernameLength = 64
 
+// IsValidUsername checks a normalized username: 3 to 32 characters, letters, numbers, dots, dashes and underscores,
+// starting with a letter or number.
 func IsValidUsername(username string) bool {
 	return usernamePattern.MatchString(username)
 }
@@ -194,6 +194,7 @@ func (l *Local) SetPassword(u *store.User, newPassword string, keepAuthKeyID int
 
 // ---- Password reset codes ----
 
+// resetCodeMu makes issuing and checking reset codes one at a time.
 var resetCodeMu sync.Mutex
 
 // IssueResetCode creates a new reset code for the user (replacing any earlier one) and returns it in display form,
@@ -224,10 +225,15 @@ func (l *Local) IssueResetCode(u *store.User) (string, error) {
 
 // CheckResetCode checks a reset code. A wrong guess counts against the code; after ResetCodeMaxAttempts wrong guesses,
 // or once expired, the code is deleted. With consume, a right code is deleted too.
+//
+// Checks run one at a time (as Java's synchronized checkResetCode), so parallel guesses can't each read the same
+// attempt count and go past the limit, and a right code can't be used by two requests at once.
 func (l *Local) CheckResetCode(u *store.User, code *string, consume bool) bool {
 	if u == nil || code == nil {
 		return false
 	}
+	resetCodeMu.Lock()
+	defer resetCodeMu.Unlock()
 	var codes []*store.PasswordResetCode
 	if err := l.a.DB.Select(&codes, "SELECT * FROM `pastefy_password_reset_codes` WHERE `user_id` = ? LIMIT 1", u.ID); err != nil || len(codes) == 0 {
 		return false

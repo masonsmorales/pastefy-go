@@ -10,8 +10,8 @@ import (
 	"github.com/masonsmorales/pastefy-go/internal/config"
 )
 
-// Register sets up the enabled providers (client id set and not "NONE"), their routes under /api/v2/auth/oauth2 and
-// POST /api/v2/auth/iaea.
+// Register sets up the enabled providers (client id set and not "NONE"), their routes under /api/v2/auth/oauth2,
+// POST /api/v2/auth/iaea and POST /api/v2/auth/exchange.
 func Register(a *app.App) {
 	s, err := Setup(a.Cfg, a)
 	if err != nil {
@@ -26,6 +26,7 @@ func install(a *app.App, s *Strategy) {
 	a.OAuthProviders = s.Providers()
 
 	a.Router.Post(PassportPrefix+"/iaea", iaeaHandler(a, s))
+	a.Router.Post(PassportPrefix+"/exchange", exchangeHandler(s.codes))
 	s.CreateRoutes(a.Router)
 
 	a.BeforeServe(func() {

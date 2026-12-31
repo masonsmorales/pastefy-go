@@ -556,6 +556,7 @@ func TestAuthenticate(t *testing.T) {
 		{"basic with spaces around the base64", map[string]string{"Authorization": basic("u:"+key) + "  "}, "user0001"},
 		{"basic without padding", map[string]string{"Authorization": "Basic " + base64.RawStdEncoding.EncodeToString([]byte(padded(key)))}, "user0001"},
 		{"basic with a trailing colon", map[string]string{"Authorization": basic("u:" + key + ":")}, "user0001"},
+		{"basic with extra spaces before the value", map[string]string{"Authorization": "Basic   " + basic("u:" + key)[6:]}, "user0001"},
 		{"other scheme keeps x-auth-key", map[string]string{"Authorization": "Token abc", "X-Auth-Key": key}, "user0001"},
 		{"lower-case bearer isn't read", map[string]string{"Authorization": "bearer " + key}, nil},
 		{"unknown key", map[string]string{"Authorization": "Bearer nope"}, nil},

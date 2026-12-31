@@ -396,8 +396,11 @@ func TestRegister(t *testing.T) {
 	// A plain provider's start route redirects without any network call
 	status, h, _ := do("GET", OAuth2Prefix+"/discord")
 	want := "https://discord.com/api/oauth2/authorize?response_type=code&client_id=dc-client&prompt=consent&scope=email+identify&redirect_uri=http%3A%2F%2Flocalhost%3A1234%2Fapi%2Fv2%2Fauth%2Foauth2%2Fdiscord%2Fcallback"
-	if status != 302 || h.Get("Location") != want {
-		t.Errorf("discord start: %d %q", status, h.Get("Location"))
+	if loc := h.Get("Location"); status != 302 || !strings.HasPrefix(loc, want+"&state=") || len(loc) != len(want)+len("&state=")+43 {
+		t.Errorf("discord start: %d %q", status, loc)
+	}
+	if c := h.Values("Set-Cookie"); len(c) == 0 || !strings.HasPrefix(c[0], StateCookiePrefix+"discord=") {
+		t.Errorf("discord start cookies %q", c)
 	}
 	// A disabled provider has no routes
 	for _, path := range []string{OAuth2Prefix + "/github", OAuth2Prefix + "/github/callback", OAuth2Prefix + "/interaapps"} {
@@ -408,6 +411,11 @@ func TestRegister(t *testing.T) {
 	// The InteraApps access endpoint exists, and says so when InteraApps isn't configured
 	if status, _, body := do("POST", PassportPrefix+"/iaea"); status != 404 || body == "Page not found!" {
 		t.Errorf("POST iaea: %d %q", status, body)
+	}
+
+	// The sign-in code exchange exists
+	if status, _, body := do("POST", PassportPrefix+"/exchange"); status != 400 || !strings.Contains(body, "This sign-in link has expired") {
+		t.Errorf("POST exchange: %d %q", status, body)
 	}
 
 	// The start-up lines name each provider, in order

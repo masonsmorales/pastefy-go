@@ -42,6 +42,11 @@ func (h *handlers) routes() {
 	r.Post("/api/v2/auth/logout", h.logout, "auth")
 }
 
+// signInUserKey is the sign-in limiter's key for a username: the username and the client address together.
+func signInUserKey(username string, c *httpx.Ctx) string {
+	return "user:" + username + "@" + httpx.ClientIP(c.R)
+}
+
 // startSession creates and saves a browser session key for the user.
 func (h *handlers) startSession(u *store.User, remember bool) (*store.AuthKey, error) {
 	k := store.NewAuthKey(u.ID, store.AuthKeyUser)
@@ -86,7 +91,9 @@ func (h *handlers) login(c *httpx.Ctx) (any, error) {
 		l.IPLimiter.RecordFailure(ipKey)
 		return failure(c, 401, "Invalid username or password")
 	}
-	userKey := "user:" + username
+	// Per account and client address, so wrong passwords from someone else's address can't lock the account. The
+	// per-address limit above still caps guesses from any one address.
+	userKey := signInUserKey(username, c)
 
 	if l.IPLimiter.IsBlocked(ipKey) || l.UserLimiter.IsBlocked(userKey) {
 		return failure(c, 429, "Too many failed sign-in attempts. Try again in 15 minutes.")
@@ -361,7 +368,7 @@ func (h *handlers) confirmPasswordReset(c *httpx.Ctx) (any, error) {
 	if err := l.SetPassword(user, *newPassword, 0); err != nil {
 		return nil, err
 	}
-	l.UserLimiter.Reset("user:" + store.Deref(user.AuthID))
+	l.UserLimiter.Reset(signInUserKey(store.Deref(user.AuthID), c))
 	msg := "Your password has been changed. Sign in with the new password."
 	return LocalAuthResponse{Success: true, Message: &msg}, nil
 }

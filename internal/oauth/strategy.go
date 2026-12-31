@@ -2,11 +2,14 @@ package oauth
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/masonsmorales/pastefy-go/internal/app"
 	"github.com/masonsmorales/pastefy-go/internal/httpx"
@@ -20,13 +23,24 @@ const (
 	OAuth2Prefix = PassportPrefix + "/oauth2"
 	// RememberCookie carries the "Remember me" choice through the provider's redirect.
 	RememberCookie = "pastefy_remember"
+	// StateCookiePrefix names the cookie that binds a plain OAuth2 sign-in's state to the browser; the provider name
+	// follows it.
+	StateCookiePrefix = "pastefy_oauth_state_"
+	// stateTTLSeconds is how long a plain OAuth2 sign-in may take.
+	stateTTLSeconds = 600
+	// signInFailedMessage is the answer to every refused provider callback.
+	signInFailedMessage = "Sign-in failed or was cancelled. Please try again."
 )
+
+// errSignInFailed is the 400 for a refused provider callback. It never says why, so it tells an attacker nothing.
+func errSignInFailed() error { return httpx.Errorf(400, signInFailedMessage) }
 
 // Strategy is the OAuth2 sign-in strategy with its providers.
 type Strategy struct {
-	a    *app.App
-	host string
-	flow *loginFlow
+	a     *app.App
+	host  string
+	flow  *loginFlow
+	codes *signInCodes
 
 	names []string // in registration order
 	oidc  map[string]*OIDCProvider
@@ -35,7 +49,7 @@ type Strategy struct {
 
 // NewStrategy creates the strategy for the server's public origin.
 func NewStrategy(a *app.App, host string) *Strategy {
-	return &Strategy{a: a, host: host, flow: newLoginFlow(host), oidc: map[string]*OIDCProvider{}, plain: map[string]plainProvider{}}
+	return &Strategy{a: a, host: host, flow: newLoginFlow(host), codes: newSignInCodes(), oidc: map[string]*OIDCProvider{}, plain: map[string]plainProvider{}}
 }
 
 func (s *Strategy) useOIDC(name string, p *OIDCProvider) {
@@ -81,27 +95,46 @@ func (s *Strategy) CreateRoutes(r *httpx.Router) {
 					return nil, err
 				}
 				if profile == nil {
-					return nil, httpx.Errorf(400, "Sign-in failed or was cancelled. Please try again.")
+					return nil, errSignInFailed()
 				}
 				return s.handleCallback(c, name, &callbackResult{profile: staticProfile(profile)})
 			})
 			continue
 		}
 
+		// Plain OAuth 2.0 providers (Discord, GitHub, Twitch, InteraApps, custom): a single-use state value bound to
+		// the browser by cookie stops another site from finishing a sign-in in the visitor's browser (login CSRF)
 		plain := s.plain[name]
+		cookiePath := OAuth2Prefix + "/" + name
 		r.Get(OAuth2Prefix+"/"+name, func(c *httpx.Ctx) (any, error) {
-			c.SetHeader("Location", plain.redirect(callbackURL))
+			state := randomToken(32)
+			u := plain.redirect(callbackURL)
+			sep := "?"
+			if strings.Contains(u, "?") {
+				sep = "&"
+			}
+			c.SetHeader("Location", u+sep+"state="+state)
+			c.W.Header().Add("Set-Cookie", s.stateCookie(name, state, cookiePath, stateTTLSeconds))
 			s.setRememberCookie(c)
 			return redirectResponse(c), nil
 		})
 		r.Get(callbackPath, func(c *httpx.Ctx) (any, error) {
-			cb, err := plain.callback(c.R.Context(), c.QueryValues(), callbackURL)
-			if err != nil {
-				return nil, providerError(err)
+			// The state cookie is cleared on every callback, so a state works once
+			expected, _ := readCookie(c.Header("Cookie"), StateCookiePrefix+name)
+			c.W.Header().Add("Set-Cookie", s.stateCookie(name, "", cookiePath, 0))
+			if expected == "" || !c.QueryHas("state") ||
+				subtle.ConstantTimeCompare([]byte(expected), []byte(c.Query("state"))) != 1 {
+				log.Printf("OAuth2 %s callback without the state of a sign-in started in this browser", name)
+				return nil, errSignInFailed()
 			}
-			if cb == nil {
-				// The Java callback handler dereferenced the missing callback
-				return nil, &httpx.Error{Status: 500, Name: "NullPointerException"}
+			if c.QueryHas("error") || !c.QueryHas("code") || strings.TrimSpace(c.Query("code")) == "" {
+				log.Printf("OAuth2 %s callback without a code (cancelled or refused)", name)
+				return nil, errSignInFailed()
+			}
+			cb, err := plain.callback(c.R.Context(), c.QueryValues(), callbackURL)
+			if err != nil || cb == nil || cb.accessToken == nil || isBlank(*cb.accessToken) {
+				log.Printf("OAuth2 %s refused the sign-in code", name)
+				return nil, errSignInFailed()
 			}
 			return s.handleCallback(c, name, cb)
 		})
@@ -125,13 +158,8 @@ func startError(err error) error {
 	return err
 }
 
-// providerError is the 500 for a failed provider exchange; the Java server ended these with a 500 too.
-func providerError(err error) error {
-	if errors.Is(err, errNPE) {
-		return &httpx.Error{Status: 500, Name: "NullPointerException", Message: err.Error()}
-	}
-	return err
-}
+// isBlank is Java's String.isBlank().
+func isBlank(s string) bool { return strings.TrimFunc(s, unicode.IsSpace) == "" }
 
 func staticProfile(p *Profile) func(ctx context.Context) (*Profile, error) {
 	return func(context.Context) (*Profile, error) { return p, nil }
@@ -146,6 +174,15 @@ func (s *Strategy) setRememberCookie(c *httpx.Ctx) {
 	} else {
 		c.W.Header().Add("Set-Cookie", s.rememberCookie("", 0, OAuth2Prefix))
 	}
+}
+
+// stateCookie is the cookie that binds a plain OAuth2 sign-in's state to the browser.
+func (s *Strategy) stateCookie(providerName, value, path string, maxAge int) string {
+	v := StateCookiePrefix + providerName + "=" + value + "; Path=" + path + "; Max-Age=" + itoa(maxAge) + "; HttpOnly; SameSite=Lax"
+	if strings.HasPrefix(s.host, "https://") {
+		v += "; Secure"
+	}
+	return v
 }
 
 func (s *Strategy) rememberCookie(value string, maxAge int, path string) string {
@@ -166,25 +203,22 @@ func (s *Strategy) takeRememberChoice(c *httpx.Ctx) bool {
 var nonAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
 // handleCallback finds or creates the user for the provider identity, refreshes their name, avatar and e-mail,
-// starts a browser session and redirects to the web app's /auth page with the session key.
+// starts a browser session and redirects to the web app's /auth page with a single-use code for the session key.
 func (s *Strategy) handleCallback(c *httpx.Ctx, providerName string, cb *callbackResult) (any, error) {
 	st := s.a.Store
 	provider := store.ProviderEnum(providerName)
 	profile, err := cb.profile(c.R.Context())
-	if err != nil {
-		return nil, providerError(err)
-	}
-	if profile.ID == nil || *profile.ID == "" {
-		// Without an account id from the provider there is no one to sign in; never create a blank account
-		return nil, httpx.Authentication("Sign-in failed: " + providerName + " didn't confirm which account signed in")
+	if err != nil || profile == nil || profile.ID == nil || isBlank(*profile.ID) {
+		// A provider that didn't return an account id (for example after a bad or reused code) must not create or
+		// match an account: an empty id would otherwise make a new blank account on every failed sign-in
+		log.Printf("OAuth2 %s sign-in returned no account id", providerName)
+		return nil, errSignInFailed()
 	}
 
 	var user *store.User
-	if profile.ID != nil {
-		users := st.Users("WHERE `auth_id` = ? AND `auth_provider` = ? LIMIT 1", *profile.ID, provider)
-		if len(users) > 0 {
-			user = users[0]
-		}
+	users := st.Users("WHERE `auth_id` = ? AND `auth_provider` = ? LIMIT 1", *profile.ID, provider)
+	if len(users) > 0 {
+		user = users[0]
 	}
 
 	if user == nil {
@@ -230,7 +264,8 @@ func (s *Strategy) handleCallback(c *httpx.Ctx, providerName string, cb *callbac
 		return nil, err
 	}
 
-	loc := "/auth?key=" + *key.Key
+	// A single-use code, not the session key, goes in the address (see signInCodes)
+	loc := "/auth?code=" + s.codes.issue(*key.Key)
 	if remember {
 		loc += "&remember=1"
 	}

@@ -72,6 +72,9 @@ func (r hresp) str(key string) string {
 	return s
 }
 
+// userKey is the sign-in limiter's key for a username signing in from an address.
+func userKey(username, ip string) string { return "user:" + username + "@" + ip }
+
 // post sends a JSON POST from defaultIP.
 func (e *testEnv) post(path, key, body string) hresp {
 	e.t.Helper()
@@ -282,31 +285,31 @@ func TestLoginRateLimit(t *testing.T) {
 
 	t.Run("failures count per username", func(t *testing.T) {
 		for i := 0; i < 9; i++ {
-			e.local.UserLimiter.RecordFailure("user:alice")
+			e.local.UserLimiter.RecordFailure(userKey("alice", defaultIP))
 		}
 		// The tenth failure, a real one, reaches the limit of 10
 		expectResp(t, "10th failure", e.login("alice", "wrong", false), 401, "Invalid username or password")
 		expectResp(t, "right password while blocked", e.login("alice", "alice-password-1", false), 429, tooMany)
 		expectResp(t, "blocked by normalized name", e.login(" Alice ", "alice-password-1", false), 429, tooMany)
-		if e.local.UserLimiter.IsBlocked("user:bob") {
+		if e.local.UserLimiter.IsBlocked(userKey("bob", defaultIP)) {
 			t.Error("another user was blocked")
 		}
-		e.local.UserLimiter.Reset("user:alice")
+		e.local.UserLimiter.Reset(userKey("alice", defaultIP))
 		expectResp(t, "after reset", e.login("alice", "alice-password-1", false), 200, "")
 	})
 
 	t.Run("success resets the username count", func(t *testing.T) {
 		for i := 0; i < 9; i++ {
-			e.local.UserLimiter.RecordFailure("user:alice")
+			e.local.UserLimiter.RecordFailure(userKey("alice", defaultIP))
 		}
 		expectResp(t, "sign-in", e.login("alice", "alice-password-1", false), 200, "")
 		for i := 0; i < 9; i++ {
-			e.local.UserLimiter.RecordFailure("user:alice")
+			e.local.UserLimiter.RecordFailure(userKey("alice", defaultIP))
 		}
-		if e.local.UserLimiter.IsBlocked("user:alice") {
+		if e.local.UserLimiter.IsBlocked(userKey("alice", defaultIP)) {
 			t.Error("failures before a successful sign-in still counted")
 		}
-		e.local.UserLimiter.Reset("user:alice")
+		e.local.UserLimiter.Reset(userKey("alice", defaultIP))
 	})
 
 	t.Run("failures count per client address", func(t *testing.T) {
@@ -323,9 +326,9 @@ func TestLoginRateLimit(t *testing.T) {
 		r := e.postFrom("203.0.113.9", "/api/v2/auth/local/login", "", js(map[string]any{"username": "ghost", "password": "x"}))
 		expectResp(t, "unknown user", r, 401, "")
 		for i := 0; i < 9; i++ {
-			e.local.UserLimiter.RecordFailure("user:ghost")
+			e.local.UserLimiter.RecordFailure(userKey("ghost", "203.0.113.9"))
 		}
-		if !e.local.UserLimiter.IsBlocked("user:ghost") {
+		if !e.local.UserLimiter.IsBlocked(userKey("ghost", "203.0.113.9")) {
 			t.Error("failure for an unknown username not counted")
 		}
 		for i := 0; i < 19; i++ {
@@ -646,7 +649,7 @@ func TestLoginLongUsernameNotRecorded(t *testing.T) {
 	e.local.IPLimiter.mu.Unlock()
 	expectResp(t, "64 characters", e.login(strings.Repeat("d", 64), "x", false), 401, "Invalid username or password")
 	e.local.UserLimiter.mu.Lock()
-	_, counted := e.local.UserLimiter.failures["user:"+strings.Repeat("d", 64)]
+	_, counted := e.local.UserLimiter.failures[userKey(strings.Repeat("d", 64), defaultIP)]
 	e.local.UserLimiter.mu.Unlock()
 	if !counted {
 		t.Error("a 64-character username should still be counted")

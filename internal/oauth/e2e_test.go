@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -211,15 +212,70 @@ func (e *env) oidcLogin(provider, sub, name, email, tamper string) response {
 	return e.get(OAuth2Prefix+"/"+provider+"/callback?code="+code+"&state="+url.QueryEscape(q.Get("state")), "pastefy_oidc_"+provider+"="+binding)
 }
 
-func keyFrom(t *testing.T, r response) string {
+// codeFrom checks that a callback redirected to /auth?code=<single-use code> and returns the code.
+func codeFrom(t *testing.T, r response) string {
 	t.Helper()
 	loc := r.header.Get("Location")
-	if r.status != 302 || !strings.HasPrefix(loc, "/auth?key=") {
-		t.Fatalf("expected a redirect to /auth?key=, got %d %q %s", r.status, loc, r.body)
+	if r.status != 302 || !strings.HasPrefix(loc, "/auth?code=") {
+		t.Fatalf("expected a redirect to /auth?code=, got %d %q %s", r.status, loc, r.body)
 	}
-	k := strings.TrimPrefix(loc, "/auth?key=")
-	k, _, _ = strings.Cut(k, "&")
-	return k
+	if strings.Contains(loc, "key=") {
+		t.Fatalf("the session key is in the redirect: %q", loc)
+	}
+	c := strings.TrimPrefix(loc, "/auth?code=")
+	c, _, _ = strings.Cut(c, "&")
+	return c
+}
+
+// exchange posts a body to POST /api/v2/auth/exchange.
+func (e *env) exchange(body string) response {
+	e.t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+PassportPrefix+"/exchange", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return e.do(req)
+}
+
+// keyFrom checks that a callback redirected to /auth?code=, trades the code for the session key as the web app does
+// and returns the key.
+func (e *env) keyFrom(r response) string {
+	e.t.Helper()
+	code := codeFrom(e.t, r)
+	x := e.exchange(`{"code":"` + code + `"}`)
+	var out struct {
+		Success bool   `json:"success"`
+		Key     string `json:"key"`
+	}
+	if x.status != 200 || json.Unmarshal([]byte(x.body), &out) != nil || !out.Success || out.Key == "" {
+		e.t.Fatalf("exchange: %d %s", x.status, x.body)
+	}
+	return out.Key
+}
+
+// plainStart begins a plain OAuth2 sign-in and returns the authorization URL and the state cookie value.
+func (e *env) plainStart(provider string) (*url.URL, string) {
+	e.t.Helper()
+	r := e.get(OAuth2Prefix + "/" + provider)
+	if r.status != 302 {
+		e.t.Fatalf("%s start: status %d %s", provider, r.status, r.body)
+	}
+	u, err := url.Parse(r.header.Get("Location"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	_, state, ok := r.cookie(StateCookiePrefix + provider)
+	if !ok || state == "" {
+		e.t.Fatalf("%s start: no state cookie", provider)
+	}
+	return u, state
+}
+
+// plainLogin runs a plain OAuth2 sign-in in one browser: start, then the callback with the provider's code, the
+// state from the authorization URL and the state cookie.
+func (e *env) plainLogin(provider, code string, cookies ...string) response {
+	e.t.Helper()
+	u, state := e.plainStart(provider)
+	cookies = append(cookies, StateCookiePrefix+provider+"="+state)
+	return e.get(OAuth2Prefix+"/"+provider+"/callback?code="+code+"&state="+url.QueryEscape(u.Query().Get("state")), cookies...)
 }
 
 func (e *env) whoami(key string) map[string]any {
@@ -245,7 +301,7 @@ func TestOIDCSignIn(t *testing.T) {
 	e := newEnv(t, nil)
 	for _, p := range []string{"microsoft", "google"} {
 		r := e.oidcLogin(p, p+"-sub-42", "Mason Test", "mason@example.com", "")
-		key := keyFrom(t, r)
+		key := e.keyFrom(r)
 		if full, v, ok := r.cookie("pastefy_oidc_" + p); !ok || v != "" || !strings.Contains(full, "Max-Age=0") {
 			t.Errorf("%s: binding cookie not cleared: %q", p, full)
 		}
@@ -272,7 +328,7 @@ func TestOIDCSignIn(t *testing.T) {
 		}
 
 		// A second sign-in reuses the account and refreshes the profile
-		keyFrom(t, e.oidcLogin(p, p+"-sub-42", "Mason Renamed", "new@example.com", ""))
+		e.keyFrom(e.oidcLogin(p, p+"-sub-42", "Mason Renamed", "new@example.com", ""))
 		u = e.userByAuthID(p + "-sub-42")
 		if store.Deref(u.Name) != "Mason Renamed" || store.Deref(u.Email) != "new@example.com" {
 			t.Errorf("%s: profile not refreshed: %+v", p, u)
@@ -290,15 +346,15 @@ func TestOIDCSignIn(t *testing.T) {
 		t.Error("unique names collide")
 	}
 
-	keyFrom(t, e.oidcLogin("microsoft", "ms-guarani", "Ñandutí", "x@example.com", ""))
+	e.keyFrom(e.oidcLogin("microsoft", "ms-guarani", "Ñandutí", "x@example.com", ""))
 	if u := e.userByAuthID("ms-guarani"); store.Deref(u.UniqueName) != "andut" {
 		t.Errorf("non-ASCII name gave unique name %q", store.Deref(u.UniqueName))
 	}
-	keyFrom(t, e.oidcLogin("google", "g-jp", "日本", "x@example.com", ""))
+	e.keyFrom(e.oidcLogin("google", "g-jp", "日本", "x@example.com", ""))
 	if u := e.userByAuthID("g-jp"); store.Deref(u.UniqueName) != "user" {
 		t.Errorf("name without ASCII letters gave unique name %q", store.Deref(u.UniqueName))
 	}
-	keyFrom(t, e.oidcLogin("google", "g-long", strings.Repeat("abcdefghij", 5), "x@example.com", ""))
+	e.keyFrom(e.oidcLogin("google", "g-long", strings.Repeat("abcdefghij", 5), "x@example.com", ""))
 	if u := e.userByAuthID("g-long"); store.Deref(u.UniqueName) != strings.Repeat("abcdefghij", 5)[:28] {
 		t.Errorf("long name gave unique name %q", store.Deref(u.UniqueName))
 	}
@@ -387,7 +443,7 @@ func TestRememberMe(t *testing.T) {
 	if c, _, _ := cbr.cookie(RememberCookie); c != "pastefy_remember=; Path=/api/v2/auth/oauth2; Max-Age=0; HttpOnly; SameSite=Lax" {
 		t.Errorf("remember cookie not cleared on callback: %q", c)
 	}
-	k := e.a.Store.AuthKeyByKey(keyFrom(t, cbr))
+	k := e.a.Store.AuthKeyByKey(e.keyFrom(cbr))
 	if !store.Deref(k.Remember) || k.ExpiresAt == nil || time.Until(*k.ExpiresAt) < 29*24*time.Hour {
 		t.Errorf("remembered key %+v", k)
 	}
@@ -421,16 +477,24 @@ func TestPlainProviders(t *testing.T) {
 		"interaapps": "https://accounts.interaapps.de/auth/oauth2?client_id=ia-client&scope=user%3Aread+contacts.accepted%3Aread&redirect_uri=" + cb + "interaapps%2Fcallback",
 		"discord":    "https://discord.com/api/oauth2/authorize?response_type=code&client_id=dc-client&prompt=consent&scope=email+identify&redirect_uri=" + cb + "discord%2Fcallback",
 		"github":     "https://github.com/login/oauth/authorize?client_id=gh-client&scope=read%3Auser+user%3Aemail&redirect_uri=" + cb + "github%2Fcallback",
-		"twitch":     "https://id.twitch.tv/oauth2/authorize?client_id=tw-client&response_type=code&scope=user%3Aread%3Aemail&redirect_uri=" + cb + "twitch%2Fcallback&force_verify=false&state=null",
+		"twitch":     "https://id.twitch.tv/oauth2/authorize?client_id=tw-client&response_type=code&scope=user%3Aread%3Aemail&redirect_uri=" + cb + "twitch%2Fcallback&force_verify=false",
 		"oidc":       "https://idp.mock/oidc/authorize?response_type=code&client_id=custom-client&redirect_uri=" + cb + "oidc%2Fcallback&scope=openid+email+profile&prompt=consent",
 	}
 	for p, want := range starts {
 		r := e.get(OAuth2Prefix + "/" + p)
-		if r.status != 302 || r.header.Get("Location") != want {
-			t.Errorf("%s start: %d %q, want %q", p, r.status, r.header.Get("Location"), want)
+		full, state, _ := r.cookie(StateCookiePrefix + p)
+		if r.status != 302 || len(state) != 43 || r.header.Get("Location") != want+"&state="+state {
+			t.Errorf("%s start: %d %q, want %q with state %q", p, r.status, r.header.Get("Location"), want, state)
+		}
+		if wantCookie := StateCookiePrefix + p + "=" + state + "; Path=/api/v2/auth/oauth2/" + p + "; Max-Age=600; HttpOnly; SameSite=Lax"; full != wantCookie {
+			t.Errorf("%s start: state cookie %q, want %q", p, full, wantCookie)
 		}
 		if _, ok := r.header["Cache-Control"]; ok {
 			t.Errorf("%s start: unexpected Cache-Control", p)
+		}
+		// Each start gets a fresh state
+		if _, again, _ := e.get(OAuth2Prefix + "/" + p).cookie(StateCookiePrefix + p); again == state {
+			t.Errorf("%s start: state reused", p)
 		}
 	}
 
@@ -444,8 +508,11 @@ func TestPlainProviders(t *testing.T) {
 	}
 	for p, x := range cases {
 		code := mockidp.EncodeCode(x.authID, x.name, x.mail)
-		r := e.get(OAuth2Prefix + "/" + p + "/callback?code=" + code)
-		key := keyFrom(t, r)
+		r := e.plainLogin(p, code)
+		if full, v, ok := r.cookie(StateCookiePrefix + p); !ok || v != "" || !strings.Contains(full, "Max-Age=0") {
+			t.Errorf("%s: state cookie not cleared: %q", p, full)
+		}
+		key := e.keyFrom(r)
 		u := e.userByAuthID(x.authID)
 		if store.Deref(u.AuthProvider) != store.ProviderEnum(p) || store.Deref(u.Name) != x.name || store.Deref(u.Email) != x.mail || store.Deref(u.Avatar) != x.avatar {
 			t.Errorf("%s: user %s/%s/%s/%s/%s", p, store.Deref(u.AuthProvider), store.Deref(u.Name), store.Deref(u.Email), store.Deref(u.Avatar), store.Deref(u.UniqueName))
@@ -494,42 +561,133 @@ func TestPlainProviders(t *testing.T) {
 	}
 
 	// GitHub: a null "name" gives no name (the Java code used login only when the key was absent)
-	keyFrom(t, e.get(OAuth2Prefix+"/github/callback?code="+mockidp.EncodeCode("999", "~", "n@example.com")))
+	e.keyFrom(e.plainLogin("github", mockidp.EncodeCode("999", "~", "n@example.com")))
 	if u := e.userByAuthID("999"); u.Name != nil || store.Deref(u.UniqueName) != "user" {
 		t.Errorf("github null name: %v %q", u.Name, store.Deref(u.UniqueName))
 	}
 
-	// Refusals end in a 500 as in Java
-	for _, p := range []string{"interaapps", "github", "oidc", "twitch"} {
-		r := e.get(OAuth2Prefix + "/" + p + "/callback?code=deny")
-		if r.status != 500 {
-			t.Errorf("%s refused code: %d %s", p, r.status, r.body)
-		}
+}
+
+// Plain OAuth2 callbacks are refused, and never create an account or a session, without the state of a sign-in
+// started in the same browser, without a code, or with a code the provider rejects.
+func TestPlainCallbackRejections(t *testing.T) {
+	e := newEnv(t, nil)
+	good := func() string { return mockidp.EncodeCode("rej-1", "Rejected", "r@example.com") }
+	cb := func(p, query string, cookies ...string) response {
+		return e.get(OAuth2Prefix+"/"+p+"/callback?"+query, cookies...)
 	}
-	if r := e.get(OAuth2Prefix + "/interaapps/callback?code=deny"); !strings.Contains(r.body, `"exception":"NullPointerException"`) {
-		t.Errorf("interaapps refusal body %s", r.body)
+	stateOf := func(u *url.URL) string { return url.QueryEscape(u.Query().Get("state")) }
+	// The mock sends InteraApps and GitHub ids as JSON numbers, which can't be empty
+	stringIDs := []string{"discord", "twitch", "oidc"}
+	cases := []struct {
+		name string
+		run  func(p string) response
+	}{
+		{"no state and no cookie (login CSRF)", func(p string) response { return cb(p, "code="+good()) }},
+		{"forged state, no cookie", func(p string) response { return cb(p, "code="+good()+"&state=forged") }},
+		{"state from the URL but no cookie", func(p string) response {
+			u, _ := e.plainStart(p)
+			return cb(p, "code="+good()+"&state="+stateOf(u))
+		}},
+		{"cookie but no state", func(p string) response {
+			_, st := e.plainStart(p)
+			return cb(p, "code="+good(), StateCookiePrefix+p+"="+st)
+		}},
+		{"state that doesn't match the cookie", func(p string) response {
+			_, st := e.plainStart(p)
+			return cb(p, "code="+good()+"&state=other", StateCookiePrefix+p+"="+st)
+		}},
+		{"empty state and empty cookie", func(p string) response {
+			return cb(p, "code="+good()+"&state=", StateCookiePrefix+p+"=")
+		}},
+		{"state of another browser's sign-in", func(p string) response {
+			theirs, _ := e.plainStart(p)
+			_, mine := e.plainStart(p)
+			return cb(p, "code="+good()+"&state="+stateOf(theirs), StateCookiePrefix+p+"="+mine)
+		}},
+		{"cookie of another provider", func(p string) response {
+			other := "github"
+			if p == "github" {
+				other = "discord"
+			}
+			u, st := e.plainStart(other)
+			return cb(p, "code="+good()+"&state="+stateOf(u), StateCookiePrefix+other+"="+st)
+		}},
+		{"no code", func(p string) response {
+			u, st := e.plainStart(p)
+			return cb(p, "state="+stateOf(u), StateCookiePrefix+p+"="+st)
+		}},
+		{"blank code", func(p string) response {
+			u, st := e.plainStart(p)
+			return cb(p, "code=+&state="+stateOf(u), StateCookiePrefix+p+"="+st)
+		}},
+		{"user cancelled at the provider", func(p string) response {
+			u, st := e.plainStart(p)
+			return cb(p, "error=access_denied&code="+good()+"&state="+stateOf(u), StateCookiePrefix+p+"="+st)
+		}},
+		{"code the provider rejects", func(p string) response { return e.plainLogin(p, "deny") }},
+		{"profile with an empty account id", func(p string) response {
+			return e.plainLogin(p, mockidp.EncodeCode("", "No Id", "noid@example.com"))
+		}},
+		{"profile with a blank account id", func(p string) response {
+			return e.plainLogin(p, mockidp.EncodeCode("  ", "No Id", "noid@example.com"))
+		}},
+	}
+	providers := []string{"interaapps", "discord", "github", "twitch", "oidc"}
+	countUsers := func() int { return e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users`") }
+	countKeys := func() int { return e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_auth_keys`") }
+	for _, tc := range cases {
+		ps := providers
+		if strings.HasPrefix(tc.name, "profile with") {
+			ps = stringIDs
+		}
+		for _, p := range ps {
+			t.Run(tc.name+"/"+p, func(t *testing.T) {
+				users, keys := countUsers(), countKeys()
+				r := tc.run(p)
+				if r.status != 400 || r.body != signInFailed {
+					t.Errorf("got %d %s", r.status, r.body)
+				}
+				if loc := r.header.Get("Location"); loc != "" {
+					t.Errorf("redirected to %q", loc)
+				}
+				if full, v, ok := r.cookie(StateCookiePrefix + p); !ok || v != "" || !strings.Contains(full, "Max-Age=0") {
+					t.Errorf("state cookie not cleared: %q", full)
+				}
+				if n := countUsers(); n != users {
+					t.Errorf("%d accounts created", n-users)
+				}
+				if n := countKeys(); n != keys {
+					t.Errorf("%d sessions created", n-keys)
+				}
+			})
+		}
 	}
 
-	// Discord refusing the code is an error too, and no account is created (the Java server created a blank
-	// account and signed the browser in)
-	before := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users` WHERE `auth_provider` = 'DISCORD'")
-	for i := 0; i < 2; i++ {
-		r := e.get(OAuth2Prefix + "/discord/callback?code=deny")
-		if r.status != 500 || strings.Contains(r.body, "key=") {
-			t.Errorf("discord refused code: %d %s", r.status, r.body)
+	// The callback clears the state cookie, so the browser can't use the state again
+	for i, p := range providers {
+		r := e.plainLogin(p, mockidp.EncodeCode(strconv.Itoa(9100+i), "Once", "o@example.com"))
+		e.keyFrom(r)
+		if _, v, _ := r.cookie(StateCookiePrefix + p); v != "" {
+			t.Errorf("%s: state cookie kept after the callback", p)
 		}
 	}
-	if after := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users` WHERE `auth_provider` = 'DISCORD'"); after != before {
-		t.Errorf("discord refusal created %d accounts", after-before)
-	}
-	if n := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users` WHERE `auth_id` IS NULL AND `auth_provider` != 'LOCAL'"); n != 0 {
+	if n := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users` WHERE (`auth_id` IS NULL OR `auth_id` = '') AND `auth_provider` != 'LOCAL'"); n != 0 {
 		t.Errorf("%d accounts without a provider id", n)
+	}
+}
+
+func TestPlainSecureStateCookie(t *testing.T) {
+	e := newEnv(t, map[string]string{"server.name": "https://paste.example"})
+	full, _, _ := e.get(OAuth2Prefix + "/discord").cookie(StateCookiePrefix + "discord")
+	if !strings.HasSuffix(full, "; HttpOnly; SameSite=Lax; Secure") {
+		t.Errorf("state cookie without Secure: %q", full)
 	}
 }
 
 func TestGrantAccessRequired(t *testing.T) {
 	e := newEnv(t, map[string]string{"pastefy.grantaccessrequired": "true"})
-	keyFrom(t, e.oidcLogin("google", "await-1", "Waiting", "w@example.com", ""))
+	e.keyFrom(e.oidcLogin("google", "await-1", "Waiting", "w@example.com", ""))
 	if u := e.userByAuthID("await-1"); store.Deref(u.Type) != store.UserTypeAwaitingAccess {
 		t.Errorf("type %q", store.Deref(u.Type))
 	}
@@ -537,7 +695,7 @@ func TestGrantAccessRequired(t *testing.T) {
 
 func TestIAEA(t *testing.T) {
 	e := newEnv(t, nil)
-	keyFrom(t, e.get(OAuth2Prefix+"/interaapps/callback?code="+mockidp.EncodeCode("4242", "Ext User", "x@example.com")))
+	e.keyFrom(e.plainLogin("interaapps", mockidp.EncodeCode("4242", "Ext User", "x@example.com")))
 	post := func(body string) response {
 		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/api/v2/auth/iaea", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -606,7 +764,7 @@ func TestCallbackWithoutAccountIDRefused(t *testing.T) {
 	})
 	req.URL.Path = "/test-blank-profile"
 	e.a.Router.ServeHTTP(w, req)
-	if w.Code != 401 || !strings.Contains(w.Body.String(), "AuthenticationException") {
+	if w.Code != 400 || w.Body.String() != signInFailed {
 		t.Errorf("got %d %s", w.Code, w.Body.String())
 	}
 	if after := e.a.DB.Count("SELECT COUNT(*) FROM `pastefy_users`"); after != before {
