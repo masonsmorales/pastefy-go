@@ -6,6 +6,10 @@ defineProps<{
 </script>
 <template>
   <Message severity="error">
-    <div>{{ error?.response?.data?.exception }}</div>
+    <!-- Signed-out visitors on a server that requires sign-in get a readable message instead of the exception name -->
+    <div v-if="error?.response?.data?.exception === 'AuthenticationException'">
+      {{ $t('paste.loginReadRequired') }}
+    </div>
+    <div v-else>{{ error?.response?.data?.exception }}</div>
   </Message>
 </template>

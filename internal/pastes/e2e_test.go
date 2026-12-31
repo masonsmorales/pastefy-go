@@ -844,6 +844,12 @@ func TestE2ELoginRequiredHidesListsAndPreviews(t *testing.T) {
 	signedIn := string(ts.do("GET", "/"+pid, u, nil).body)
 	expect(t, "signed-in preview has the title", strings.Contains(signedIn, "<title>secret plan</title>"), true)
 
+	// With public pastes off, the lists answer that the feature is off before asking for a sign-in, as in Java
+	off := newTestServer(t, "PASTEFY_LOGIN_REQUIRED=true", "PASTEFY_PUBLIC_PASTES=false")
+	r := off.do("GET", "/api/v2/public-pastes", "", nil)
+	expect(t, "public pastes off", r.status, 403)
+	expect(t, "public pastes off answer", strings.Contains(string(r.body), "FeatureDisabledException"), true)
+
 	// Without PASTEFY_LOGIN_REQUIRED the lists and previews stay public
 	open := newTestServer(t, "PASTEFY_META_TAGS=true")
 	ou := open.user("alice", store.UserTypeUser)

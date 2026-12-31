@@ -37,7 +37,7 @@ func Register(a *app.App) {
 	r.Put("/api/v2/admin/users/{id}", h.adminEditUser, "admin")
 
 	r.Post("/api/v2/folder", h.createFolder, "auth", "awaiting-access-check", "blocked-check")
-	r.Get("/api/v2/folder", h.folders)
+	r.Get("/api/v2/folder", h.folders, "auth-login-required-read")
 	r.Get("/api/v2/folder/{id}/delete-summary", h.folderDeleteSummary, "auth", "awaiting-access-check", "blocked-check")
 	r.Get("/api/v2/folder/{id}", h.folder, "auth-login-required-read", "awaiting-access-check", "blocked-check")
 	r.Delete("/api/v2/folder/{id}", h.deleteFolder, "auth", "awaiting-access-check", "blocked-check")

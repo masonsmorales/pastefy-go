@@ -585,3 +585,25 @@ func TestAdminPastesStorageFilter(t *testing.T) {
 		}
 	}
 }
+
+// TestLoginRequiredHidesPublicLists checks that with PASTEFY_LOGIN_REQUIRED=true the tag lists, public profiles and
+// the folder list need a signed-in user (blocked and waiting accounts don't count), as in the Java fork.
+func TestLoginRequiredHidesPublicLists(t *testing.T) {
+	paths := []string{"/api/v2/public/tags", "/api/v2/public/tags/go", "/api/v2/public/user/alice", "/api/v2/folder"}
+	ts := newTestServer(t, "PASTEFY_LOGIN_REQUIRED=true")
+	for _, p := range paths {
+		for _, who := range []string{"", "blocked", "await"} {
+			v := ts.expectStatus("GET", p, who, "", 401)
+			if got := field(v, "exception"); got != "AuthenticationException" {
+				t.Errorf("GET %s as %q: exception %v", p, who, got)
+			}
+		}
+		ts.expectStatus("GET", p, "alice", "", 200)
+	}
+	// Without it, the public lists stay open and the folder list answers as before (403 without a user id)
+	open := newTestServer(t)
+	for _, p := range paths[:3] {
+		open.expectStatus("GET", p, "", "", 200)
+	}
+	open.expectStatus("GET", "/api/v2/folder", "", "", 403)
+}

@@ -342,7 +342,7 @@ The three `HTTP_SERVER_MIN_*` variables set how many requests the server handles
 
 | Variable | Default | Accepted values |
 |---|---|---|
-| `PASTEFY_LOGIN_REQUIRED` | `false` | `true` or `false`; `true` requires a sign-in to open, list, preview or create pastes |
+| `PASTEFY_LOGIN_REQUIRED` | `false` | `true` or `false`; `true` requires a sign-in to open, list, preview or create pastes, and to see tags, profiles and folders |
 | `PASTEFY_LOGIN_REQUIRED_CREATE` | `false` | `true` or `false` |
 | `PASTEFY_PUBLIC_PASTES` | `true` | `true` or `false` |
 | `PASTEFY_LIST_PASTES` | `false` | `true` or `false` |

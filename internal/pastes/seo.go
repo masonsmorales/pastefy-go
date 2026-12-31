@@ -114,6 +114,10 @@ func (s *seoRenderer) render(c *httpx.Ctx, build func() *seoPage) (any, error) {
 	if html == "" {
 		return nil, httpx.ErrNext
 	}
+	// With PASTEFY_LOGIN_REQUIRED, link previews would show signed-out visitors what they can't open
+	if !s.a.CanReadSignedIn(c) {
+		return nil, httpx.ErrNext
+	}
 	page := build()
 	if page == nil {
 		return nil, httpx.ErrNext
@@ -277,17 +281,11 @@ func collapse(s string) string { return javaWhitespace.ReplaceAllString(javaTrim
 type seoAuthor struct{ displayName, username, profileURL string }
 
 // pasteMeta is GET /{paste}: the paste page with its meta tags.
-// readNeedsSignIn reports whether PASTEFY_LOGIN_REQUIRED is on and the visitor isn't signed in (or is blocked or
-// waiting for access), the same rule as the auth-login-required-read middleware. Link previews then show nothing.
-func readNeedsSignIn(a *app.App, c *httpx.Ctx) bool {
-	return a.LoginRequiredForRead && (c.User == nil || !c.User.RoleCheck())
-}
-
 func pasteMeta(a *app.App, s *seoRenderer) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
 		id := c.Param("paste")
 		return s.render(c, func() *seoPage {
-			if readNeedsSignIn(a, c) || !seoPasteIDPattern.MatchString(id) {
+			if !seoPasteIDPattern.MatchString(id) {
 				return nil
 			}
 			p := a.Store.PasteByKey(id)
@@ -405,7 +403,7 @@ func tagMeta(a *app.App, s *seoRenderer) httpx.Handler {
 	return func(c *httpx.Ctx) (any, error) {
 		tag := c.Param("tag")
 		return s.render(c, func() *seoPage {
-			if readNeedsSignIn(a, c) || !a.PublicPastesEnabled || javaTrim(tag) == "" {
+			if !a.PublicPastesEnabled || javaTrim(tag) == "" {
 				return nil
 			}
 			listing := a.Store.TagOrCreate(tag)

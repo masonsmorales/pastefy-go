@@ -194,7 +194,7 @@ func (a *App) SetupMiddleware() {
 		return nil
 	})
 	r.Middleware("auth-login-required-read", func(c *httpx.Ctx) error {
-		if a.LoginRequiredForRead && (c.User == nil || !c.User.RoleCheck()) {
+		if !a.CanReadSignedIn(c) {
 			return httpx.Authentication()
 		}
 		return nil
@@ -226,6 +226,10 @@ func (a *App) SetupMiddleware() {
 	r.Middleware("public-pastes-endpoint", func(c *httpx.Ctx) error {
 		if !a.PublicPastesEnabled {
 			return httpx.FeatureDisabled()
+		}
+		// With PASTEFY_LOGIN_REQUIRED, the public lists (Explore, tags, profiles) need sign-in like a paste does
+		if !a.CanReadSignedIn(c) {
+			return httpx.Authentication()
 		}
 		return nil
 	})
@@ -398,4 +402,13 @@ func (a *App) minuteLoop(ctx context.Context) {
 			run()
 		}
 	}
+}
+
+// CanReadSignedIn is false when PASTEFY_LOGIN_REQUIRED is on and the request has no signed-in user allowed in
+// (signed out, blocked or waiting for access).
+func (a *App) CanReadSignedIn(c *httpx.Ctx) bool {
+	if !a.LoginRequiredForRead {
+		return true
+	}
+	return c.User != nil && c.User.RoleCheck()
 }

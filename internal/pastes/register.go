@@ -37,9 +37,9 @@ func Register(a *app.App) {
 	r.Delete("/api/v2/paste/{pasteId}/comments/{commentId}", deleteComment(a), "rate-limiter", "auth", "awaiting-access-check", "blocked-check")
 
 	// PublicPastesController
-	r.Get("/api/v2/public-pastes", publicPastes(a), "auth-login-required-read", "public-pastes-endpoint")
-	r.Get("/api/v2/public-pastes/trending", trendingPastes(a), "auth-login-required-read", "public-pastes-endpoint")
-	r.Get("/api/v2/public-pastes/latest", latestPastes(a), "auth-login-required-read", "public-pastes-endpoint")
+	r.Get("/api/v2/public-pastes", publicPastes(a), "public-pastes-endpoint")
+	r.Get("/api/v2/public-pastes/trending", trendingPastes(a), "public-pastes-endpoint")
+	r.Get("/api/v2/public-pastes/latest", latestPastes(a), "public-pastes-endpoint")
 
 	// FormDataPasteController (curl -F 'f=@file' pastefy.app)
 	fd := formDataPaste(a)
