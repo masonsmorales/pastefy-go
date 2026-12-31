@@ -54,6 +54,9 @@ func TestRateLimiterHeaders(t *testing.T) {
 }
 
 func TestRateLimiterPerClient(t *testing.T) {
+	// 192.0.2.1 and 192.0.2.9 are reverse proxies; X-Forwarded-For from anyone else is ignored
+	SetTrustedProxies("192.0.2.1,192.0.2.9")
+	t.Cleanup(func() { SetTrustedProxies("") })
 	r := rlRouter(time.Minute, 1)
 	tests := []struct {
 		name, remote, xff string
@@ -65,6 +68,7 @@ func TestRateLimiterPerClient(t *testing.T) {
 		{"forwarded address counts on its own", "192.0.2.1:3", "198.51.100.7", 200},
 		{"same forwarded address from another proxy", "192.0.2.9:1", "198.51.100.7", 429},
 		{"other forwarded address", "192.0.2.1:4", "198.51.100.8", 200},
+		{"header from an untrusted connection is ignored", "192.0.2.2:2", "198.51.100.99", 429},
 	}
 	for _, tt := range tests {
 		if w := rlRequest(r, tt.remote, tt.xff); w.Code != tt.code {

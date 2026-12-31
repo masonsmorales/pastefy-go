@@ -41,6 +41,8 @@ type App struct {
 	LocalAuthEnabled         bool
 	LocalRegistrationEnabled bool
 	AnonymousTagEditing      bool
+	// PasteMaxSize is PASTEFY_PASTE_MAX_SIZE in bytes: the largest text paste (0: no limit).
+	PasteMaxSize int64
 
 	// Filled in by the feature packages while they register.
 
@@ -88,6 +90,19 @@ func New(cfg *config.Config) (*App, error) {
 		max = config.DefaultUploadMaxSize
 	}
 	a.Files = files.New(cfg.Get("pastefy.upload.dir", "uploads"), max)
+
+	pasteMax := cfg.Get("pastefy.paste.maxsize", "10MB")
+	a.PasteMaxSize = config.ParseSize(pasteMax)
+	if a.PasteMaxSize < 0 {
+		a.PasteMaxSize = 10 << 20
+	}
+
+	if bad := httpx.SetTrustedProxies(cfg.Get("pastefy.trustedproxies", "")); len(bad) > 0 {
+		log.Printf("CONFIG ERROR: PASTEFY_TRUSTED_PROXIES has entries that aren't IP addresses or CIDR ranges: %s. They are ignored.", strings.Join(bad, ", "))
+	}
+	if httpx.HasTrustedProxies() {
+		log.Println("CLIENT ADDRESSES: read from X-Forwarded-For on connections from PASTEFY_TRUSTED_PROXIES")
+	}
 
 	db, err := store.Open(cfg)
 	if err != nil {

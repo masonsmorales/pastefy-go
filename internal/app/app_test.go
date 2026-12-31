@@ -6,10 +6,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -700,8 +702,11 @@ func TestRateLimiterMiddleware(t *testing.T) {
 		return true
 	}
 
+	// The test requests come from 192.0.2.1, set as a trusted proxy, so X-Forwarded-For names the client
+	t.Cleanup(func() { httpx.SetTrustedProxies("") })
+
 	// Without RATELIMITER_MILLIS the rate limiter does nothing
-	s := newMWServer(t, nil)
+	s := newMWServer(t, map[string]string{"pastefy.trustedproxies": "192.0.2.1"})
 	if got := codes(s, "/mw/rate-limiter", 20, "198.51.100.1"); !eq(got, []int{200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200}) {
 		t.Errorf("unlimited: %v", got)
 	}
@@ -710,7 +715,7 @@ func TestRateLimiterMiddleware(t *testing.T) {
 	}
 
 	// RATELIMITER_MILLIS with RATELIMITER_LIMIT
-	s = newMWServer(t, map[string]string{"ratelimiter.millis": "60000", "ratelimiter.limit": "2"})
+	s = newMWServer(t, map[string]string{"ratelimiter.millis": "60000", "ratelimiter.limit": "2", "pastefy.trustedproxies": "192.0.2.1"})
 	if got := codes(s, "/mw/rate-limiter", 3, "198.51.100.2"); !eq(got, []int{200, 200, 429}) {
 		t.Errorf("limit 2: %v", got)
 	}
@@ -719,18 +724,31 @@ func TestRateLimiterMiddleware(t *testing.T) {
 	}
 
 	// RATELIMITER_MILLIS alone uses a limit of 5
-	s = newMWServer(t, map[string]string{"ratelimiter.millis": "60000"})
+	s = newMWServer(t, map[string]string{"ratelimiter.millis": "60000", "pastefy.trustedproxies": "192.0.2.1"})
 	if got := codes(s, "/mw/rate-limiter", 6, "198.51.100.4"); !eq(got, []int{200, 200, 200, 200, 200, 429}) {
 		t.Errorf("default limit: %v", got)
 	}
 
 	// The image rate limiter always allows 3 requests in 5 seconds
-	s = newMWServer(t, nil)
+	s = newMWServer(t, map[string]string{"pastefy.trustedproxies": "192.0.2.1"})
 	if got := codes(s, "/mw/image-rate-limiter", 4, "198.51.100.5"); !eq(got, []int{200, 200, 200, 429}) {
 		t.Errorf("image rate limiter: %v", got)
 	}
 	if got := codes(s, "/mw/image-rate-limiter", 1, "198.51.100.6"); !eq(got, []int{200}) {
 		t.Errorf("image rate limiter, other client: %v", got)
+	}
+}
+
+func TestRateLimiterIgnoresUntrustedForwardedFor(t *testing.T) {
+	t.Cleanup(func() { httpx.SetTrustedProxies("") })
+	s := newMWServer(t, map[string]string{"ratelimiter.millis": "60000", "ratelimiter.limit": "2"})
+	// Without PASTEFY_TRUSTED_PROXIES, a new X-Forwarded-For on each request doesn't reset the limit
+	got := []int{}
+	for i := 0; i < 3; i++ {
+		got = append(got, serve(s.a.Router, "GET", "/mw/rate-limiter", map[string]string{"X-Forwarded-For": fmt.Sprintf("198.51.100.%d", 10+i)}).code)
+	}
+	if !reflect.DeepEqual(got, []int{200, 200, 429}) {
+		t.Errorf("changing X-Forwarded-For got around the limit: %v", got)
 	}
 }
 

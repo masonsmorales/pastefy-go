@@ -76,7 +76,7 @@ func (h *handlers) login(c *httpx.Ctx) (any, error) {
 
 	l := h.local
 	username := NormalizeUsername(rawUsername)
-	ipKey := "ip:" + httpx.RemoteIP(c.R)
+	ipKey := "ip:" + httpx.ClientIP(c.R)
 	if javaLength(username) > MaxSignInUsernameLength {
 		// No account has a name this long (local usernames are at most 32 characters). Count the failure against the
 		// address only, so huge names never become limiter entries that hold memory.
@@ -195,7 +195,7 @@ func (h *handlers) register(c *httpx.Ctx) (any, error) {
 	}
 
 	l := h.local
-	ipKey := "ip:" + httpx.RemoteIP(c.R)
+	ipKey := "ip:" + httpx.ClientIP(c.R)
 	if l.RegistrationLimiter.IsBlocked(ipKey) {
 		return failure(c, 429, "Too many registrations from your network. Try again later.")
 	}
@@ -259,7 +259,7 @@ func (h *handlers) requestPasswordReset(c *httpx.Ctx) (any, error) {
 	}
 
 	l := h.local
-	ipKey := "ip:" + httpx.RemoteIP(c.R)
+	ipKey := "ip:" + httpx.ClientIP(c.R)
 	if l.ResetIPLimiter.IsBlocked(ipKey) {
 		return failure(c, 429, "Too many reset requests from your network. Try again later.")
 	}

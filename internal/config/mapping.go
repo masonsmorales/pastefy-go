@@ -28,6 +28,8 @@ var variableMapping = map[string]string{
 	"PASTEFY_SESSION_MAX_HOURS":                        "pastefy.session.maxhours",
 	"PASTEFY_REMEMBER_ME_DAYS":                         "pastefy.session.rememberdays",
 	"PASTEFY_UPLOAD_MAX_SIZE":                          "pastefy.upload.maxsize",
+	"PASTEFY_PASTE_MAX_SIZE":                           "pastefy.paste.maxsize",
+	"PASTEFY_TRUSTED_PROXIES":                          "pastefy.trustedproxies",
 	"PASTEFY_UPLOAD_DIR":                               "pastefy.upload.dir",
 	"SMTP_HOST":                                        "smtp.host",
 	"SMTP_PORT":                                        "smtp.port",

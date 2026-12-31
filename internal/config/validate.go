@@ -110,6 +110,11 @@ var settings = []setting{
 	intSetting("PASTEFY_REMEMBER_ME_DAYS", "pastefy.session.rememberdays", ptr("30"), 1, noMax),
 	{env: "PASTEFY_UPLOAD_MAX_SIZE", key: "pastefy.upload.maxsize", kind: kindSize, def: ptr("10MB"),
 		expected: "a size such as 10MB, 512KB, 1GB or a number of bytes (0 turns uploads off)"},
+	{env: "PASTEFY_PASTE_MAX_SIZE", key: "pastefy.paste.maxsize", kind: kindSize, def: ptr("10MB"),
+		expected: "a size such as 10MB, 512KB, 1GB or a number of bytes (0 means no limit)"},
+	{env: "PASTEFY_TRUSTED_PROXIES", key: "pastefy.trustedproxies", kind: kindPattern,
+		pattern:  regexp.MustCompile(`^\s*[0-9A-Fa-f:.]+(/[0-9]{1,3})?(\s*,\s*[0-9A-Fa-f:.]+(/[0-9]{1,3})?)*\s*,?\s*$`),
+		expected: "a comma-separated list of IP addresses or CIDR ranges, such as 172.16.0.0/12,127.0.0.1"},
 
 	choiceSetting("SMTP_SECURITY", "smtp.security", "starttls", "starttls", "ssl", "none"),
 	computedInt("SMTP_PORT", "smtp.port", "587, or 465 when SMTP_SECURITY is ssl", 1, portMax),

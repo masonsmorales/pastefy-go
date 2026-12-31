@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// RateLimiter allows limit requests per client address in each window, like the Java server's RateLimitMiddleware
-// (the address is X-Forwarded-For when present, otherwise the connection's address).
+// RateLimiter allows limit requests per client address (see ClientIP) in each window.
 type RateLimiter struct {
 	window time.Duration
 	limit  int
@@ -40,10 +39,9 @@ func NewRateLimiter(window time.Duration, limit int) *RateLimiter {
 
 // Middleware counts the request and refuses it with 429 when the client is over the limit.
 func (rl *RateLimiter) Middleware(c *Ctx) error {
-	ip := RemoteIP(c.R)
-	if xff := c.Header("X-Forwarded-For"); xff != "" {
-		ip = xff
-	}
+	// The client's address: X-Forwarded-For counts only on connections from PASTEFY_TRUSTED_PROXIES, so a client
+	// can't reset its limit by sending a new header on each request
+	ip := ClientIP(c.R)
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 	now := time.Now()
