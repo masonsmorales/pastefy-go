@@ -105,7 +105,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - README setup guides for Google, Microsoft, the admin account, registration, SMTP, file uploads, time zones and sessions. `.env.example` and `docker-compose.yml` list the new settings, and `docker-compose.yml` mounts a volume for uploads.
 
 ### Removed
-- `PASTEFY_LOGIN_REQUIRED_READ`, which came from upstream. It required a sign-in to open a paste, but paste lists and link previews still showed public pastes to signed-out visitors. `PASTEFY_LOGIN_REQUIRED=true` still requires a sign-in to open a paste and to create one; `PASTEFY_LOGIN_REQUIRED_READ` is now ignored.
+- `PASTEFY_LOGIN_REQUIRED_READ`, which came from upstream. It required a sign-in to open a paste, but paste lists and link previews still showed public pastes to signed-out visitors. It's now ignored; use `PASTEFY_LOGIN_REQUIRED=true`.
 
 ### Fixed
 - A quoted value in `.env`, such as `PASTEFY_ANONYMOUS_TAG_EDITING="true"`, was read with its quotes, so a true/false or number setting written that way didn't take effect. Spaces and one pair of surrounding quotes are now removed before such settings are read.
@@ -126,6 +126,7 @@ Entries before 7.0.0 are from upstream [interaapps/pastefy](https://github.com/i
 - Paste, comment and folder times were off by the difference between the server's and the browser's time zones (for example 8 hours for a UTC server and a Pacific browser), because the API sent local times with no zone. An expiry picked in the editor was off by the same amount on a server not running in UTC.
 
 ### Security
+- With `PASTEFY_LOGIN_REQUIRED=true`, signed-out visitors could still read public pastes in Explore's lists (public, trending and latest) and the paste list API, and link previews showed a paste's title and text. These lists now need a sign-in, and link previews show nothing to signed-out visitors.
 - Google and Microsoft logins are protected against login CSRF and code interception. Each login uses a single-use `state` bound to the browser by an HttpOnly, SameSite=Lax cookie, plus PKCE S256 and a nonce. ID tokens are checked for RS256 signature (against the provider's JWKS), issuer, audience, `azp`, expiry and nonce.
 - Accounts are matched on the provider's stable subject ID, never on email address.
 - `PUT /api/v2/paste/{id}` accepted any `folder` value without checking it, so an owner could file their paste in someone else's folder, where it showed up and was deleted along with that folder. The folder now has to exist (400 otherwise), and only admins can use a folder they don't own (403 otherwise). A paste whose folder isn't being changed can still be edited.

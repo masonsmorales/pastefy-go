@@ -16,7 +16,7 @@ func Register(a *app.App) {
 
 	// PasteController (/api/v2/paste)
 	r.Post("/api/v2/paste", create(a), "rate-limiter", "auth-login-required-create", "awaiting-access-check", "blocked-check")
-	r.Get("/api/v2/paste", list(a))
+	r.Get("/api/v2/paste", list(a), "auth-login-required-read")
 	r.Put("/api/v2/paste/{id}", edit(a), "auth", "awaiting-access-check", "blocked-check")
 	r.Get("/api/v2/paste/{id}", get(a), "auth-login-required-read", "awaiting-access-check", "blocked-check")
 	r.Delete("/api/v2/paste/{id}", remove(a), "auth", "awaiting-access-check", "blocked-check")
@@ -37,9 +37,9 @@ func Register(a *app.App) {
 	r.Delete("/api/v2/paste/{pasteId}/comments/{commentId}", deleteComment(a), "rate-limiter", "auth", "awaiting-access-check", "blocked-check")
 
 	// PublicPastesController
-	r.Get("/api/v2/public-pastes", publicPastes(a), "public-pastes-endpoint")
-	r.Get("/api/v2/public-pastes/trending", trendingPastes(a), "public-pastes-endpoint")
-	r.Get("/api/v2/public-pastes/latest", latestPastes(a), "public-pastes-endpoint")
+	r.Get("/api/v2/public-pastes", publicPastes(a), "auth-login-required-read", "public-pastes-endpoint")
+	r.Get("/api/v2/public-pastes/trending", trendingPastes(a), "auth-login-required-read", "public-pastes-endpoint")
+	r.Get("/api/v2/public-pastes/latest", latestPastes(a), "auth-login-required-read", "public-pastes-endpoint")
 
 	// FormDataPasteController (curl -F 'f=@file' pastefy.app)
 	fd := formDataPaste(a)
@@ -50,7 +50,8 @@ func Register(a *app.App) {
 	r.Get("/{id}/raw", raw(a), "auth-login-required-read")
 	r.Get("/{id}/thumbnail.png", thumbnail(a), "auth-login-required-read", "image-rate-limiter")
 
-	// PasteMetaController and TagMetaController: these fall through to the web app when meta tags are off
+	// PasteMetaController and TagMetaController: these fall through to the web app when meta tags are off, and
+	// for signed-out visitors when PASTEFY_LOGIN_REQUIRED is on
 	seo := &seoRenderer{a: a}
 	r.Get("/{paste}", pasteMeta(a, seo))
 	r.Get("/tags/{tag}", tagMeta(a, seo))

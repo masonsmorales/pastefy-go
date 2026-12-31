@@ -818,3 +818,38 @@ func TestE2EAIAndAnalytics(t *testing.T) {
 	ts.do("GET", "/"+pid+"/raw", "", nil)
 	expect(t, "visits tracked", an.visits, []string{pid + " PAGE", pid + " RAW"})
 }
+
+// TestE2ELoginRequiredHidesListsAndPreviews checks that with PASTEFY_LOGIN_REQUIRED=true, signed-out visitors (and
+// blocked or waiting accounts) get no paste lists and no link previews, while signed-in users still do.
+func TestE2ELoginRequiredHidesListsAndPreviews(t *testing.T) {
+	ts := newTestServer(t, "PASTEFY_LOGIN_REQUIRED=true", "PASTEFY_META_TAGS=true")
+	u := ts.user("alice", store.UserTypeUser)
+	blocked := ts.user("mallory", store.UserTypeBlocked)
+	waiting := ts.user("wendy", store.UserTypeAwaitingAccess)
+	pid := ts.create(u, map[string]any{"title": "secret plan", "content": "PUBLIC-BODY", "tags": []string{"go"}})
+
+	lists := []string{"/api/v2/paste", "/api/v2/public-pastes", "/api/v2/public-pastes/trending", "/api/v2/public-pastes/latest"}
+	for _, path := range lists {
+		for _, who := range []string{"", blocked, waiting} {
+			r := ts.do("GET", path, who, nil)
+			expect(t, "list "+path+" for "+sp(who), r.status, 401)
+			expect(t, "no content in "+path, strings.Contains(string(r.body), "PUBLIC-BODY"), false)
+		}
+		expect(t, "signed-in list "+path, ts.do("GET", path, u, nil).status, 200)
+	}
+	for _, path := range []string{"/" + pid, "/tags/go"} {
+		r := ts.do("GET", path, "", nil)
+		expect(t, "signed-out preview "+path+" is the plain web app", string(r.body), testIndexHTML)
+	}
+	signedIn := string(ts.do("GET", "/"+pid, u, nil).body)
+	expect(t, "signed-in preview has the title", strings.Contains(signedIn, "<title>secret plan</title>"), true)
+
+	// Without PASTEFY_LOGIN_REQUIRED the lists and previews stay public
+	open := newTestServer(t, "PASTEFY_META_TAGS=true")
+	ou := open.user("alice", store.UserTypeUser)
+	op := open.create(ou, map[string]any{"title": "plan", "content": "x"})
+	for _, path := range lists {
+		expect(t, "open list "+path, open.do("GET", path, "", nil).status, 200)
+	}
+	expect(t, "open preview", strings.Contains(string(open.do("GET", "/"+op, "", nil).body), "<title>plan</title>"), true)
+}
